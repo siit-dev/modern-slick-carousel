@@ -1,3 +1,9 @@
+/* The custom element is inline by default, before and after a build. */
+slick-carousel
+{
+    display: block;
+}
+
 /* Slider */
 .slick-slider
 {
@@ -7,7 +13,6 @@
     -webkit-user-select: none;
     user-select: text;
     -webkit-touch-callout: none;
-    touch-action: pan-y;
     -webkit-tap-highlight-color: transparent;
 }
 
@@ -20,10 +25,13 @@
 
     margin: 0;
     padding: 0;
+    /* Horizontal swiping is the default; Slick sets pan-x inline for verticalSwiping. */
+    touch-action: pan-y;
 }
-.slick-list:focus
+.slick-list:focus-visible
 {
-    outline: none;
+    outline: var(--slick-focus-outline, 2px solid currentColor);
+    outline-offset: -2px;
 }
 .slick-list.draggable {
     cursor: pointer;
@@ -86,7 +94,7 @@
 {
     display: none;
 }
-.slick-slide.dragging img
+.slick-list.dragging img
 {
     pointer-events: none;
 }

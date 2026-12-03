@@ -1,6 +1,6 @@
 /**
  * Verifies the demo page (`demo/index.html`) loads and initialises every
- * carousel using the ESM full build with no jQuery on the page.
+ * carousel using the native ESM build with no jQuery on the page.
  */
 
 import { JSDOM } from "jsdom";
@@ -31,6 +31,7 @@ const dom = new JSDOM(
 (globalThis as any).Event = dom.window.Event;
 (globalThis as any).CustomEvent = dom.window.CustomEvent;
 (globalThis as any).DocumentFragment = dom.window.DocumentFragment;
+(globalThis as any).AbortController = dom.window.AbortController;
 (globalThis as any).getComputedStyle = dom.window.getComputedStyle;
 Object.defineProperty(globalThis, "navigator", {
   configurable: true,
@@ -39,7 +40,7 @@ Object.defineProperty(globalThis, "navigator", {
 (globalThis as any).requestAnimationFrame = (cb: any) =>
   dom.window.setTimeout(() => cb(performance.now()), 0);
 
-await import(pathToFileURL(path.join(root, "demo/app.mjs")).href + "?v=1");
+const { default: Slick } = await import(pathToFileURL(path.join(root, "demo/app.mjs")).href + "?v=1");
 
 // Wait one tick so the imported module can execute.
 await new Promise((r) => dom.window.setTimeout(r, 50));
@@ -71,13 +72,15 @@ sliders.forEach((s, i) => {
   assert.ok(s.querySelector(".slick-track"), `slider #${i} has a slick-track`);
 });
 
-// 4. The event log captured at least the per-slider init events.
-const logText =
-  (document.getElementById("log") as HTMLElement).textContent || "";
-assert.ok(
-  /\binit\b/.test(logText),
-  "event log captured at least one init event:\n" + logText,
-);
+// 4. The event log captures synchronous init and reads navigation details.
+const log = document.getElementById("log")!;
+assert.equal(log.textContent?.match(/\binit\b/g)?.length, sliders.length);
+const regular = Slick.getInstance(document.querySelector(".regular"));
+assert.ok(regular);
+const block = regular.slides[4].querySelector("img")!;
+regular.goTo(block, true).pause();
+assert.equal(regular.currentSlide, 4);
+assert.match(log.textContent ?? "", /afterChange \{"currentSlide":4\}/);
 
 console.log(
   "Demo page smoke test: " +

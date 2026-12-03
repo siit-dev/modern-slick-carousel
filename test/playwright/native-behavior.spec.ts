@@ -1,4 +1,78 @@
 import { expect, test } from "@playwright/test";
+import { current, fixture, mount, pauseClock, setOption, trackOffset } from "./helpers";
+
+test("element navigation keeps exact alignment on a partial infinite page", async ({ page }) => {
+  await page.goto(fixture);
+  const selector = "#element-navigation";
+  await mount(page, `<div id="element-navigation" style="width: 240px">
+    <div>A</div><div>B</div><div>C</div><div>D</div><div>E</div>
+  </div>`, { rows: 0, speed: 0, slidesToShow: 2, slidesToScroll: 2 });
+  const state = await page.locator(selector).evaluate(async (root: HTMLElement) => {
+    const path = "/dist/modern-slick.js";
+    const { default: Slick } = await import(path);
+    const slick = Slick.getInstance(root)!;
+    slick.goTo(slick.slides[4], true).setPosition();
+    return {
+      index: slick.currentSlide,
+      slideWidth: slick.slides[4].getBoundingClientRect().width,
+      active: Array.from(root.querySelectorAll(".slick-slide.slick-active"), (slide) =>
+        slide.getAttribute("data-slick-index"),
+      ),
+    };
+  });
+  expect(state.index).toBe(4);
+  expect(state.active).toEqual(["4", "5"]);
+  expect(await trackOffset(page, selector)).toBeCloseTo(-6 * state.slideWidth);
+});
+
+test("autoplay, hover, focus and selection respond to live option changes", async ({ page }) => {
+  await page.goto(fixture);
+  await pauseClock(page);
+  const selector = "#live-options";
+  const id = await mount(page, `<div id="live-options">
+    <div><button>A</button></div><div>B</div><div>C</div><div>D</div>
+  </div>`, {
+    rows: 0, speed: 0, dots: true, autoplaySpeed: 100,
+    pauseOnHover: false, pauseOnDotsHover: false, pauseOnFocus: false,
+  });
+  const root = page.locator(selector);
+  const list = root.locator(".slick-list");
+  await list.dispatchEvent("mouseenter");
+  await setOption(page, id, "autoplay", true, false);
+  await setOption(page, id, "pauseOnHover", true, false);
+  await page.clock.runFor(100);
+  expect(await current(page, id)).toBe(0);
+  await setOption(page, id, "pauseOnHover", false, false);
+  await page.clock.runFor(100);
+  expect(await current(page, id)).toBe(1);
+
+  const dot = root.locator(".slick-dots li").first();
+  await dot.dispatchEvent("mouseenter");
+  await setOption(page, id, "pauseOnDotsHover", true, false);
+  await page.clock.runFor(100);
+  expect(await current(page, id)).toBe(1);
+  await dot.dispatchEvent("mouseleave");
+  await setOption(page, id, "autoplaySpeed", 250, false);
+  await page.clock.runFor(249);
+  expect(await current(page, id)).toBe(1);
+  await page.clock.runFor(1);
+  expect(await current(page, id)).toBe(2);
+
+  await setOption(page, id, "focusOnSelect", true, false);
+  const first = root.locator('.slick-slide[data-slick-index="0"] button');
+  await first.dispatchEvent("click");
+  expect(await current(page, id)).toBe(0);
+  await first.focus();
+  await setOption(page, id, "pauseOnFocus", true, false);
+  await page.clock.runFor(250);
+  expect(await current(page, id)).toBe(0);
+  await setOption(page, id, "pauseOnFocus", false, false);
+  await page.clock.runFor(250);
+  expect(await current(page, id)).toBe(1);
+  await setOption(page, id, "autoplay", false, false);
+  await page.clock.runFor(500);
+  expect(await current(page, id)).toBe(1);
+});
 
 for (const mode of ["transform", "left", "fade"] as const) {
   test(`native non-CSS animation progresses and completes after its duration (${mode})`, async ({ page }) => {
@@ -18,7 +92,7 @@ for (const mode of ["transform", "left", "fade"] as const) {
       });
       root.dataset.completed = "false";
       slick.on("afterChange", () => { root.dataset.completed = "true"; });
-      slick.slickNext();
+      slick.next();
     }, mode);
     const root = page.locator("#native-animation");
     const readValue = () => root.evaluate((root, mode) => {
@@ -80,20 +154,20 @@ test("element-based JS animations preserve Slick's per-element queue", async ({ 
 
       const changes: { index: number; time: number }[] = [];
       const completion = new Promise<void>(resolve => {
-        root.addEventListener("afterChange", event => {
-          changes.push({ index: (event as CustomEvent).detail[1], time: performance.now() });
+        root.addEventListener("slick:afterChange", event => {
+          changes.push({ index: event.detail.currentSlide, time: performance.now() });
           if (changes.length === 2) resolve();
         });
       });
 
-      slick.slickNext();
+      slick.next();
       // Return to the first slide for fade: the two animations target
       // the same elements. Left/top animation always targets the track.
-      if (options.fade) slick.slickPrev();
-      else slick.slickNext();
+      if (options.fade) slick.prev();
+      else slick.next();
 
       await completion;
-      const finalSlide = slick.getCurrent();
+      const finalSlide = slick.currentSlide;
       slick.destroy();
       root.remove();
       return {
@@ -140,13 +214,13 @@ test("clone cleanup runs once per clone on rebuild and destroy", async ({ page }
     };
     const initialized = verify();
     const beforeAdd = [...created];
-    slick.slickAdd("<div>D</div>");
+    slick.addSlide("<div>D</div>");
     const afterAdd = verify(beforeAdd);
     const beforeSetOption = [...created];
-    slick.setOption("slidesToShow", 2, true);
+    slick.setOption("slidesToShow", 2);
     const afterSetOption = verify(beforeSetOption);
     const beforeRefresh = [...created];
-    slick.refresh(true);
+    slick.refresh();
     const afterRefresh = verify(beforeRefresh);
     slick.destroy();
     slick.destroy();
@@ -183,12 +257,12 @@ for (const boxSizing of ["content-box", "border-box"] as const) {
       });
       slick.setPosition();
       root.dataset.changes = "0";
-      root.addEventListener("afterChange", () => {
+      root.addEventListener("slick:afterChange", () => {
         root.dataset.changes = String(Number(root.dataset.changes) + 1);
       });
       const cssHeight = parseFloat(getComputedStyle(list).height);
       const rectHeight = list.getBoundingClientRect().height;
-      slick.slickNext();
+      slick.next();
       return { cssHeight, rectHeight };
     }, boxSizing);
     expect(initial.cssHeight).toBeCloseTo(180, 0);

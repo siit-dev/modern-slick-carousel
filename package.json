@@ -1,6 +1,6 @@
 {
   "name": "@smartimpact-it/modern-slick-carousel",
-  "version": "3.0.0",
+  "version": "4.0.0",
   "description": "Modern, jQuery-free TypeScript port of slick-carousel — the last carousel you'll ever need.",
   "homepage": "https://github.com/siit-dev/modern-slick-carousel#readme",
   "repository": {
@@ -52,24 +52,38 @@
   },
   "scripts": {
     "build": "tsup",
+    "docs:build": "npm run build && node scripts/build-docs.mjs",
+    "docs:serve": "node scripts/serve-docs.mjs",
     "prepack": "npm run build",
     "benchmark:core": "npm run build && node test/playwright/run-core-benchmark.mjs",
     "typecheck": "tsc --noEmit",
     "test:types": "tsc -p test/tsconfig.types.json",
+    "size": "node scripts/size.mjs",
     "dev": "tsup --watch",
     "pretest": "npm run build",
-    "test": "tsx test/smoke.test.mts && tsx test/demo.test.mts",
+    "test": "tsx test/smoke.test.mts && tsx test/demo.test.mts && node test/ssr.test.mjs",
+    "pretest:playwright": "npm run docs:build",
     "test:playwright": "playwright test",
-    "postversion": "git push --follow-tags"
+    "lint:package": "publint --strict && attw --pack --profile esm-only --entrypoints . ./jquery ./element"
   },
   "type": "module",
   "types": "dist/modern-slick.d.ts",
+  "typesVersions": {
+    "*": {
+      "jquery": [
+        "./dist/jquery.d.ts"
+      ],
+      "element": [
+        "./dist/element.d.ts"
+      ]
+    }
+  },
   "sideEffects": [
-    "./dist/jquery.js",
     "*.css"
   ],
   "files": [
     "dist",
+    "CHANGELOG.md",
     "slick/slick.css",
     "slick/slick-theme.css"
   ],
@@ -78,13 +92,13 @@
       "types": "./dist/modern-slick.d.ts",
       "default": "./dist/modern-slick.js"
     },
-    "./full": {
-      "types": "./dist/full.d.ts",
-      "default": "./dist/full.js"
-    },
     "./jquery": {
       "types": "./dist/jquery.d.ts",
       "default": "./dist/jquery.js"
+    },
+    "./element": {
+      "types": "./dist/element.d.ts",
+      "default": "./dist/element.js"
     },
     "./slick.css": "./slick/slick.css",
     "./slick-theme.css": "./slick/slick-theme.css",
@@ -93,10 +107,12 @@
     "./package.json": "./package.json"
   },
   "devDependencies": {
+    "@arethetypeswrong/cli": "0.18.5",
     "@playwright/test": "^1.60.0",
     "@types/jsdom": "^21.1.7",
     "jsdom": "^25.0.1",
     "playwright": "^1.60.0",
+    "publint": "0.3.25",
     "tsup": "^8.3.5",
     "tsx": "^4.19.2",
     "typescript": "^5.6.3"

@@ -73,6 +73,7 @@ async function main() {
       const runScenario = async ({ slideCount, iterations, warmups }) => {
         const constructorTimes = [];
         const frameTimes = [];
+        let initialized = false;
         const options = {
           slidesToShow: 3,
           slidesToScroll: 3,
@@ -81,6 +82,7 @@ async function main() {
           dots: true,
           speed: 0,
           waitForAnimate: false,
+          on: { init: () => { initialized = true; } },
         };
 
         for (let run = 0; run < warmups + iterations; run += 1) {
@@ -92,9 +94,13 @@ async function main() {
           root.appendChild(slider);
           document.body.appendChild(root);
 
+          initialized = false;
           const start = performance.now();
           const instance = new Slick(slider, options);
           const afterConstructor = performance.now();
+          if (!initialized || instance.destroyed) {
+            throw new Error("Benchmark carousel did not initialize synchronously");
+          }
           await nextFrame();
           const afterFrame = performance.now();
 
@@ -134,7 +140,6 @@ async function main() {
 
     const sizeMetrics = [
       readSizeMetrics("dist/modern-slick.js"),
-      readSizeMetrics("dist/full.js"),
       readSizeMetrics("dist/jquery.js"),
     ];
 

@@ -1,5 +1,4 @@
 import { expect, test, type Locator } from "@playwright/test";
-import type { SlickEventMap } from "../../src/index";
 
 const fixture = "/test/playwright/fixtures/compatibility.html";
 
@@ -28,15 +27,15 @@ for (const useCSS of [true, false]) {
     await page.clock.install({ time: 0 });
     await page.clock.pauseAt(60_000);
     const root = page.locator("#navigation");
-    const started = await root.evaluate(async (root, useCSS) => {
+    const started = await root.evaluate(async (root: HTMLElement, useCSS) => {
       const { default: Slick } = await import("/dist/modern-slick.js");
       const slick = new Slick(root, {
         rows: 0, infinite: false, waitForAnimate: false, speed: 120,
         useCSS, useTransform: useCSS,
       });
       const changes: number[] = [];
-      root.addEventListener("afterChange", event => {
-        changes.push((event as CustomEvent<SlickEventMap["afterChange"]>).detail[1]);
+      root.addEventListener("slick:afterChange", event => {
+        changes.push(event.detail.currentSlide);
         root.setAttribute("data-changes", changes.join(","));
       });
       slick.next();
@@ -90,7 +89,7 @@ test("destroy stops JS animations, events, and writes to detached elements", asy
       observer.observe(element, { attributeFilter: ["style"] });
     }
     for (const event of ["beforeChange", "afterChange", "setPosition", "destroy", "reInit"]) {
-      root.addEventListener(event, () => root.setAttribute("data-late-event", event));
+      root.addEventListener(`slick:${event}`, () => root.setAttribute("data-late-event", event));
     }
     // Sample the retained track and slides after both queued animations would have ended.
     setTimeout(() => root.setAttribute("data-final-styles", styles()), 600);
@@ -108,13 +107,13 @@ test("add and remove slides while JS navigation is running", async ({ page }) =>
   await page.clock.install({ time: 0 });
   await page.clock.pauseAt(60_000);
   const root = page.locator("#navigation");
-  const during = await root.evaluate(async root => {
+  const during = await root.evaluate(async (root: HTMLElement) => {
     const { default: Slick } = await import("/dist/modern-slick.js");
     const slick = new Slick(root, {
       rows: 0, infinite: false, useCSS: false, useTransform: false, speed: 200,
     });
-    root.addEventListener("afterChange", event => {
-      root.setAttribute("data-changes", String((event as CustomEvent<SlickEventMap["afterChange"]>).detail[1]));
+    root.addEventListener("slick:afterChange", event => {
+      root.setAttribute("data-changes", String(event.detail.currentSlide));
     });
     slick.next();
     const beforeAdd = slick.animating;
@@ -142,11 +141,7 @@ test("arrow keys inside a nested carousel move only the inner carousel", async (
   await expect(current("#inner")).toHaveAttribute("data-slick-index", "1");
   await expect(current("#outer")).toHaveAttribute("data-slick-index", "0");
 
-  // The first change blurs the hidden button, so return focus to the inner list.
-  await page.locator("#inner > .slick-list").evaluate(list => {
-    list.setAttribute("tabindex", "0");
-    (list as HTMLElement).focus();
-  });
+  await expect(page.locator("#inner > .slick-list")).toBeFocused();
   await page.keyboard.press("ArrowLeft");
   await expect(current("#inner")).toHaveAttribute("data-slick-index", "0");
   await expect(current("#outer")).toHaveAttribute("data-slick-index", "0");
@@ -164,7 +159,16 @@ for (const teardown of ["destroy", "unslick"] as const) {
       slick.next();
       const controls = root.querySelectorAll(".slick-arrow, .slick-dots").length;
       const direction = root.getAttribute("dir");
-      slick[teardown]();
+      if (teardown === "unslick") {
+        const { registerJQueryPlugin } = await import("/dist/jquery.js");
+        const $ = Object.assign(() => ({ trigger() {} }), {
+          fn: { slick: undefined as ((command: string) => unknown) | undefined },
+        });
+        registerJQueryPlugin($);
+        $.fn.slick!.call([root], "unslick");
+      } else {
+        slick.destroy();
+      }
       return { before, after: root.outerHTML, controls, direction };
     }, teardown);
     expect(state.controls).toBe(3);
@@ -190,7 +194,7 @@ for (const variableWidth of [false, true]) {
           rows: 0, rtl: true, infinite: false, variableWidth, useCSS,
           useTransform: useCSS, speed: 100,
         });
-        root.addEventListener("afterChange", () => root.setAttribute("data-changes", "1"), { once: true });
+        root.addEventListener("slick:afterChange", () => root.setAttribute("data-changes", "1"), { once: true });
         slick.next();
       }, { variableWidth, useCSS });
 
@@ -232,12 +236,12 @@ for (const { initialCount, infinite } of [
         const list = root.querySelector<HTMLElement>(".slick-list")!;
         const { left, right } = list.getBoundingClientRect();
         const style = getComputedStyle(list);
-        const contentLeft = left + parseFloat(style.paddingLeft);
-        const contentRight = right - parseFloat(style.paddingRight);
+        const contentLeft = left + parseFloat(style.borderLeftWidth) + parseFloat(style.paddingLeft);
+        const contentRight = right - parseFloat(style.borderRightWidth) - parseFloat(style.paddingRight);
         const slides = root.querySelectorAll(".slick-slide:not(.slick-cloned)");
         const rects = Array.from(slides, slide => slide.getBoundingClientRect());
         return {
-          listWidth: contentRight - contentLeft,
+          contentWidth: contentRight - contentLeft,
           widths: rects.map(rect => rect.width),
           leadingGap: rects[0].left - contentLeft,
           trailingGap: contentRight - rects[rects.length - 1].right,
@@ -259,7 +263,7 @@ for (const { initialCount, infinite } of [
       expect(state.widths).toHaveLength(count);
       expect(state.option).toBe(3);
       for (const width of state.widths) {
-        expect(Math.abs(width - state.listWidth / Math.min(count, 3))).toBeLessThanOrEqual(1);
+        expect(Math.abs(width - state.contentWidth / Math.min(count, 3))).toBeLessThanOrEqual(1);
       }
       expect(state.inlineHeight).toBe(count === 1 ? "60px" : "");
       if (count <= 3) {

@@ -1,11 +1,12 @@
-import { Slick } from "./full";
-import type { JQuerySlickInstance, JQuerySlickOptions } from "./slick";
+import { Slick, destroyWithUnslickEvent, slickEventRelays } from "./slick";
+import type { JQuerySlickInstance, JQuerySlickOptions, SlickOptions } from "./slick";
 
 export {
   type JQuerySlick,
   type JQuerySlickInstance,
   type JQuerySlickOptions,
   type JQuerySlickResponsiveBlock,
+  type SlickEvent,
   type SlickEventMap,
   type SlickDomContent,
   type SlickFilter,
@@ -14,90 +15,78 @@ export {
   type SlickTarget,
   type SlickInstance,
 } from "./slick";
-export { Slick } from "./full";
+export { Slick } from "./slick";
+
+const actionCommands = {
+  slickNext: "next", next: "next",
+  slickPrev: "prev", prev: "prev",
+  slickGoTo: "goTo", goTo: "goTo",
+  slickPause: "pause", pause: "pause",
+  slickPlay: "play", play: "play",
+  slickAdd: "addSlide", addSlide: "addSlide",
+  slickRemove: "removeSlide", removeSlide: "removeSlide",
+  slickFilter: "filterSlides", filterSlides: "filterSlides",
+  slickUnfilter: "unfilterSlides", unfilterSlides: "unfilterSlides",
+  slickSetOption: "setOption", setOption: "setOption",
+  setPosition: "setPosition",
+  refresh: "refresh",
+  unslick: "destroy", destroy: "destroy",
+} as const satisfies Record<string, keyof Slick>;
+
+type ActionCommand = keyof typeof actionCommands;
 
 declare global {
   interface JQuery<TElement = HTMLElement> {
     slick(options?: JQuerySlickOptions): this;
-    slick(methodName: "getSlick"): JQuerySlickInstance;
-    slick(methodName: "slickCurrentSlide"): number;
+    slick<K extends keyof SlickOptions>(
+      methodName: "slickGetOption" | "getOption", key: K,
+    ): K extends "on" | "signal" ? undefined : SlickOptions[K] | undefined;
+    slick(methodName: "getSlick"): JQuerySlickInstance | undefined;
+    slick(methodName: "slickCurrentSlide" | "currentSlide"): number | undefined;
+    slick(methodName: ActionCommand, ...args: unknown[]): this;
     slick(methodName: string, ...args: unknown[]): unknown;
   }
-
-  interface HTMLElement {
-    slick?: JQuerySlickInstance;
-  }
 }
 
-type DynamicHandler = (this: unknown, ...args: unknown[]) => unknown;
-type SpecialEvent = {
-  __modernSlickCompat?: boolean;
-  handle?: DynamicHandler;
-};
-interface JQueryEvent {
-  target?: EventTarget | null;
-  originalEvent?: { detail?: unknown };
-  handleObj: { handler: DynamicHandler };
-}
 interface JQueryHost {
-  (value: unknown): unknown;
+  (value: Element): { trigger(name: string, args: unknown[]): unknown };
   fn: { slick?: unknown };
-  event?: { special?: Record<string, SpecialEvent> };
 }
-type JQueryCollection = ArrayLike<HTMLElement>;
-
-function getJQuery(): unknown {
-  if (typeof window === "undefined") return undefined;
-  const globals = window as Window & { jQuery?: unknown; $?: unknown };
-  return globals.jQuery || globals.$;
-}
+type JQueryCollection = ArrayLike<Element>;
 
 function isJQueryHost(value: unknown): value is JQueryHost {
   return typeof value === "function" && "fn" in value &&
     typeof value.fn === "object" && value.fn !== null;
 }
 
-const SLICK_EVENT_NAMES = [
-  "init", "beforeChange", "afterChange", "breakpoint", "setPosition",
-  "swipe", "edge", "lazyLoaded", "lazyLoadError", "allImagesLoaded",
-  "destroy", "unslick", "reInit",
-];
+const eventHosts = new WeakSet<JQueryHost>();
 
 function registerJQueryEventCompat(jq: JQueryHost): void {
-  const specialEvents = jq.event?.special;
-  if (!specialEvents) return;
-
-  for (const eventName of SLICK_EVENT_NAMES) {
-    const current = specialEvents[eventName] || {};
-    if (current.__modernSlickCompat) continue;
-
-    const originalHandle = current.handle;
-    specialEvents[eventName] = {
-      ...current,
-      __modernSlickCompat: true,
-      handle(this: unknown, ...args: unknown[]) {
-        const [first, ...extras] = args;
-        const event = first as JQueryEvent;
-        const detail = event.originalEvent?.detail;
-        const instance: unknown = Array.isArray(detail) ? detail[0] : undefined;
-        const isSlickEvent = instance !== null && typeof instance === "object" &&
-          "element" in instance && instance.element === event.target;
-        const nativeArgs: unknown[] = extras.length === 0 && isSlickEvent &&
-          Array.isArray(detail) ? [...detail] : extras;
-
-        // The bridge, not the native full build, exposes jQuery image objects.
-        if (isSlickEvent && (eventName === "lazyLoaded" || eventName === "lazyLoadError")) {
-          if (nativeArgs[1] instanceof Element) nativeArgs[1] = jq(nativeArgs[1]);
-        }
-        const invokeArgs = [event, ...nativeArgs];
-        return (originalHandle ?? event.handleObj.handler).apply(this, invokeArgs);
-      },
-    };
-  }
+  if (eventHosts.has(jq)) return;
+  eventHosts.add(jq);
+  const trigger = (name: string, slick: Slick, ...args: unknown[]) =>
+    jq(slick.element).trigger(name, [slick, ...args]);
+  // Keep the legacy argument order and wrap image arguments in jQuery.
+  slickEventRelays.add({
+    init: ({ slick }) => trigger("init", slick),
+    reInit: ({ slick }) => trigger("reInit", slick),
+    destroy: ({ slick }) => trigger("destroy", slick),
+    unslick: ({ slick, breakpoint }) => trigger("unslick", slick, breakpoint ?? undefined),
+    breakpoint: ({ slick, breakpoint }) => trigger("breakpoint", slick, breakpoint),
+    setPosition: ({ slick }) => trigger("setPosition", slick),
+    beforeChange: ({ slick, currentSlide, nextSlide }) =>
+      trigger("beforeChange", slick, currentSlide, nextSlide),
+    afterChange: ({ slick, currentSlide }) => trigger("afterChange", slick, currentSlide),
+    swipe: ({ slick, direction }) => trigger("swipe", slick, direction),
+    edge: ({ slick, direction }) => trigger("edge", slick, direction),
+    lazyLoaded: ({ slick, image, source }) => trigger("lazyLoaded", slick, jq(image), source),
+    lazyLoadError: ({ slick, image, source }) => trigger("lazyLoadError", slick, jq(image), source),
+    allImagesLoaded: ({ slick }) => trigger("allImagesLoaded", slick),
+  });
 }
 
 export function registerJQueryPlugin(
-  jq: unknown = getJQuery(),
+  jq: unknown,
   { replaceExisting = false }: { replaceExisting?: boolean } = {},
 ): boolean {
   if (!isJQueryHost(jq) || (jq.fn.slick && !replaceExisting)) return false;
@@ -108,33 +97,41 @@ export function registerJQueryPlugin(
     opt?: JQuerySlickOptions | string,
     ...args: unknown[]
   ): unknown {
-    for (let i = 0; i < this.length; i++) {
-      const el = this[i];
-      if (typeof opt === "object" || typeof opt === "undefined") {
-        if (!el.classList.contains("slick-initialized")) {
-          new Slick(el, opt);
+    if (typeof opt !== "string") {
+      for (let i = 0; i < this.length; i++) Slick.getOrCreateInstance(this[i], opt);
+      return this;
+    }
+
+    switch (opt) {
+      case "getSlick":
+      case "slickCurrentSlide":
+      case "currentSlide":
+      case "slickGetOption":
+      case "getOption":
+        for (let i = 0; i < this.length; i++) {
+          const instance = Slick.getInstance(this[i]);
+          if (!instance) continue;
+          if (opt === "getSlick") return instance;
+          if (opt === "slickCurrentSlide" || opt === "currentSlide") return instance.currentSlide;
+          return instance.getOption(args[0] as keyof SlickOptions);
         }
-      } else if (el.slick) {
-        const method: unknown = Reflect.get(el.slick, opt);
-        if (typeof method !== "function") throw new TypeError("Slick: unknown method " + opt);
-        const result: unknown = Reflect.apply(method, el.slick, args);
-        if (result !== undefined) return result;
-      }
+        return undefined;
+    }
+
+    if (!Object.prototype.hasOwnProperty.call(actionCommands, opt)) {
+      throw new TypeError("Slick: unknown command " + opt);
+    }
+    const action = actionCommands[opt as ActionCommand];
+    if (opt === "slickSetOption") args = args.slice(0, typeof args[0] === "string" ? 2 : 1);
+    for (let i = 0; i < this.length; i++) {
+      const instance = Slick.getInstance(this[i]);
+      if (!instance) continue;
+      if (opt === "unslick") destroyWithUnslickEvent(instance);
+      else Reflect.apply(instance[action], instance, args);
     }
     return this;
   };
   return true;
-}
-
-function domReady(cb: () => void): void {
-  if (typeof document === "undefined") return;
-  if (document.readyState !== "loading") cb();
-  else document.addEventListener("DOMContentLoaded", cb, { once: true });
-}
-
-if (typeof window !== "undefined") {
-  registerJQueryPlugin();
-  domReady(() => registerJQueryPlugin());
 }
 
 export default Slick;
