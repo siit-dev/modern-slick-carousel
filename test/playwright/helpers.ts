@@ -1,5 +1,4 @@
-// Keep the Slick constructor, method calls and event tuples here so the
-// 4.0 API migration can update this adapter without rewriting the browser tests.
+// Keep instance calls and event serialization out of the browser specs.
 import type { Locator, Page } from "@playwright/test";
 import type Slick from "../../dist/modern-slick.js";
 import type { SlickEvent, SlickEventMap, SlickOptions } from "../../dist/modern-slick.js";
@@ -135,7 +134,6 @@ function createHarness(elementOptions: readonly ElementOption[]) {
       id: Handle,
       key: keyof SlickOptions,
       value: unknown,
-      refresh: boolean,
     ) {
       const resolved =
         value && typeof value === "object" && "element" in value
@@ -146,7 +144,6 @@ function createHarness(elementOptions: readonly ElementOption[]) {
         .instance.setOption(
           key,
           resolved as SlickOptions[keyof SlickOptions],
-          refresh,
         );
     },
     recordEvents(id: Handle, names: EventName[]) {
@@ -178,32 +175,32 @@ export function hasInstance(page: Page, target: string) {
 
 export function current(page: Page, id: Handle) {
   return page.evaluate(
-    (id) => window.__slicks.get(id)!.instance.getCurrent(),
+    (id) => window.__slicks.get(id)!.instance.currentSlide,
     id,
   );
 }
 
 export function next(page: Page, id: Handle) {
-  return page.evaluate((id) => window.__slicks.get(id)!.instance.next(), id);
+  return page.evaluate((id) => { window.__slicks.get(id)!.instance.next(); }, id);
 }
 
 export function prev(page: Page, id: Handle) {
-  return page.evaluate((id) => window.__slicks.get(id)!.instance.prev(), id);
+  return page.evaluate((id) => { window.__slicks.get(id)!.instance.prev(); }, id);
 }
 
 export function goTo(page: Page, id: Handle, index: number) {
   return page.evaluate(
-    ({ id, index }) => window.__slicks.get(id)!.instance.goTo(index),
+    ({ id, index }) => { window.__slicks.get(id)!.instance.goTo(index); },
     { id, index },
   );
 }
 
 export function pause(page: Page, id: Handle) {
-  return page.evaluate((id) => window.__slicks.get(id)!.instance.pause(), id);
+  return page.evaluate((id) => { window.__slicks.get(id)!.instance.pause(); }, id);
 }
 
 export function play(page: Page, id: Handle) {
-  return page.evaluate((id) => window.__slicks.get(id)!.instance.play(), id);
+  return page.evaluate((id) => { window.__slicks.get(id)!.instance.play(); }, id);
 }
 
 export function destroy(page: Page, id: Handle) {
@@ -212,7 +209,7 @@ export function destroy(page: Page, id: Handle) {
 
 export function setPosition(page: Page, id: Handle) {
   return page.evaluate(
-    (id) => window.__slicks.get(id)!.instance.setPosition(),
+    (id) => { window.__slicks.get(id)!.instance.setPosition(); },
     id,
   );
 }
@@ -234,40 +231,40 @@ export function setOption(
   id: Handle,
   key: keyof SlickOptions,
   value: unknown,
-  refresh: boolean,
+  _legacyRefresh: boolean,
 ) {
+  // The existing scenarios pass a refresh flag. The instance now decides when to rebuild.
   return page.evaluate(
-    ({ id, key, value, refresh }) =>
-      window.__slickTest.setOption(id, key, value, refresh),
-    { id, key, value, refresh },
+    ({ id, key, value }) =>
+      window.__slickTest.setOption(id, key, value),
+    { id, key, value },
   );
 }
 
 export function addSlide(page: Page, id: Handle, markup: string) {
   return page.evaluate(
-    ({ id, markup }) => window.__slicks.get(id)!.instance.addSlide(markup),
+    ({ id, markup }) => { window.__slicks.get(id)!.instance.addSlide(markup); },
     { id, markup },
   );
 }
 
 export function removeSlide(page: Page, id: Handle, index: number) {
   return page.evaluate(
-    ({ id, index }) => window.__slicks.get(id)!.instance.removeSlide(index),
+    ({ id, index }) => { window.__slicks.get(id)!.instance.removeSlide(index); },
     { id, index },
   );
 }
 
 export function filterSlides(page: Page, id: Handle, selector: string) {
   return page.evaluate(
-    ({ id, selector }) =>
-      window.__slicks.get(id)!.instance.filterSlides(selector),
+    ({ id, selector }) => { window.__slicks.get(id)!.instance.filterSlides(selector); },
     { id, selector },
   );
 }
 
 export function unfilterSlides(page: Page, id: Handle) {
   return page.evaluate(
-    (id) => window.__slicks.get(id)!.instance.unfilterSlides(),
+    (id) => { window.__slicks.get(id)!.instance.unfilterSlides(); },
     id,
   );
 }

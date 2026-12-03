@@ -25,7 +25,7 @@ type Slides = Assert<Equal<typeof slick.slides, readonly HTMLElement[]>>;
 type SlideCount = Assert<Equal<typeof slick.slideCount, number>>;
 type CurrentSlide = Assert<Equal<typeof slick.currentSlide, number>>;
 type Animating = Assert<Equal<typeof slick.animating, boolean>>;
-type Unslicked = Assert<Equal<typeof slick.unslicked, boolean>>;
+type Destroyed = Assert<Equal<typeof slick.destroyed, boolean>>;
 const coreInstance = Slick.getInstance(root);
 const selectorInstance = Slick.getInstance(".carousel");
 const jqueryInstance = JQuerySlick.getInstance(root);
@@ -55,8 +55,12 @@ type CollectionInit = Assert<Equal<typeof collectionInit, Slick[]>>;
 type IterableInit = Assert<Equal<typeof iterableInit, CustomSlick[]>>;
 type CustomInit = Assert<Equal<typeof customInit, CustomSlick>>;
 
-slick.setOption("slidesToShow", 3, true);
-slick.slickSetOption({ arrows: false, dots: true }, true);
+const chain = customInit.next().prev().goTo(root, true).goTo(0).play().pause()
+  .addSlide(root).addSlide(root.querySelectorAll("div")).removeSlide(0)
+  .filterSlides("div").unfilterSlides().setOption("slidesToShow", 3)
+  .setOption({ arrows: false, dots: true }).setPosition().refresh();
+type Chain = Assert<Equal<typeof chain, CustomSlick>>;
+type Teardown = Assert<Equal<ReturnType<Slick["destroy"]>, void>>;
 root.addEventListener("slick:afterChange", (event) => {
   type Event = Assert<Equal<typeof event, SlickEvent<"afterChange">>>;
   type Detail = Assert<Equal<typeof event.detail, SlickEventMap["afterChange"]>>;
@@ -111,12 +115,20 @@ new Slick(root, { lazyLoad: "anticipated" })
 declare const jquery: unknown;
 const registered: boolean = registerJQueryPlugin(jquery);
 declare const collection: JQuery;
-const current: number = collection.slick("slickCurrentSlide");
+const current: number | undefined = collection.slick("slickCurrentSlide");
+const bridgeCount: number | undefined = collection.slick("getOption", "slidesToShow");
+const bridgeInstance: Slick | undefined = collection.slick("getSlick");
+const bridgeChain = collection.slick("next").slick("slickSetOption", "dots", true, false);
+type BridgeChain = Assert<Equal<typeof bridgeChain, JQuery>>;
 
 // @ts-expect-error options are not open-ended
 new Slick(root, { notAnOption: true });
 // @ts-expect-error slidesToShow requires a number
 slick.setOption("slidesToShow", "3");
+// @ts-expect-error a key/value update has no refresh flag
+slick.setOption("slidesToShow", 3, true);
+// @ts-expect-error an object update has no refresh flag
+slick.setOption({ arrows: false }, true);
 // @ts-expect-error invalid option key
 slick.getOption("unknown");
 const onOption = slick.getOption("on");
@@ -142,7 +154,39 @@ slick.currentSlide = 0;
 // @ts-expect-error animation state is read-only
 slick.animating = false;
 // @ts-expect-error teardown state is read-only
-slick.unslicked = false;
+slick.destroyed = false;
+// @ts-expect-error use destroyed
+slick.unslicked;
+// @ts-expect-error use destroy()
+slick.unslick();
+// @ts-expect-error already an instance
+slick.getSlick();
+// @ts-expect-error use currentSlide
+slick.getCurrent();
+// @ts-expect-error aliases are only jQuery commands
+slick.slickNext();
+// @ts-expect-error aliases are only jQuery commands
+slick.slickPrev();
+// @ts-expect-error aliases are only jQuery commands
+slick.slickGoTo(0);
+// @ts-expect-error aliases are only jQuery commands
+slick.slickPause();
+// @ts-expect-error aliases are only jQuery commands
+slick.slickPlay();
+// @ts-expect-error aliases are only jQuery commands
+slick.slickAdd(root);
+// @ts-expect-error aliases are only jQuery commands
+slick.slickRemove(0);
+// @ts-expect-error aliases are only jQuery commands
+slick.slickFilter("div");
+// @ts-expect-error aliases are only jQuery commands
+slick.slickUnfilter();
+// @ts-expect-error aliases are only jQuery commands
+slick.slickSetOption("dots", true);
+// @ts-expect-error aliases are only jQuery commands
+slick.slickGetOption("dots");
+// @ts-expect-error aliases are only jQuery commands
+slick.slickCurrentSlide();
 // @ts-expect-error options are internal
 slick.options;
 // @ts-expect-error internal layout methods are private

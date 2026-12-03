@@ -28,7 +28,7 @@ export function initDemo(root = document, SlickCtor = Slick) {
   ]));
 
   const make = (selector, options) =>
-    SlickCtor.init(root.querySelectorAll(selector), { ...options, on });
+    SlickCtor.init(root === document ? selector : root.querySelectorAll(selector), { ...options, on });
 
   make(".vertical-center-4", {
     dots: true,

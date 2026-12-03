@@ -101,8 +101,7 @@ and responsive settings, and `getOption()` returns `undefined` for both.
 - Create the instance when the root is connected and has measurable dimensions.
 - Call `setPosition()` when a previously hidden container becomes visible or
   its dimensions change independently of a window resize.
-- Call `destroy()` before discarding or replacing the carousel. Call
-  `unslick()` if you also need the `unslick` event.
+- Call `destroy()` before discarding or replacing the carousel.
 - A responsive setting of `"unslick"` destroys the instance, as in Slick 1.8.1.
   Recreate it explicitly when the viewport qualifies again. Do not reuse a
   destroyed instance; create a new one.
@@ -128,7 +127,15 @@ value, including adjustments such as `slidesToScroll: 1` in center mode.
 For example, if the active breakpoint sets `slidesToShow: 2` and you call
 `setOption("slidesToShow", 3)`, the effective value remains `2` until you leave
 that breakpoint. Setting `responsive` replaces the entire breakpoint list.
-Pass `true` as the refresh argument to rebuild with the effective options.
+
+`setOption(key, value)` and `setOption(partial)` apply changes immediately.
+The live options are `autoplay`, `autoplaySpeed`, `speed`,
+`cssEase`, `easing`, `pauseOnHover`, `pauseOnFocus`, `pauseOnDotsHover`, `swipe`,
+`draggable`, `touchMove`, `touchThreshold`, `edgeFriction`, `waitForAnimate`,
+`focusOnChange`, `focusOnSelect`, `respectReducedMotion` and `zIndex`.
+Changing effective `autoplay` starts or stops it. Any other option rebuilds the
+carousel. A single object call causes at most one rebuild. On a live instance,
+passing `on` or `signal` to `setOption()` throws a `TypeError`. Supply them at creation.
 
 | Option | Default | Description |
 | --- | --- | --- |
@@ -248,50 +255,80 @@ Native lazy-load events include the image element.
 
 ## Methods and properties
 
-Indices are zero-based. The familiar `slick*` method names and their shorter
-native aliases are listed below. Instance state is available through read-only
-getters. Use `getOption()` and `setOption()` to read and update options.
+| Instance API | Description |
+| --- | --- |
+| `next()`, `prev()` | Navigate one step forward or backward. |
+| `goTo(target, dontAnimate?)` | Navigate to a numeric index or the slide containing an element. Pass `true` to skip animation. |
+| `play()`, `pause()` | Start or pause autoplay. |
+| `addSlide(content, index?, addBefore?)` | Insert a node, an array-like collection of nodes or trusted HTML markup. With no index, append by default. A boolean second argument selects prepend (`true`) or append (`false`). |
+| `removeSlide(index, removeBefore?, removeAll?)` | Remove a slide. A boolean first argument selects the first (`true`) or last (`false`) slide. `removeAll` removes all slides. |
+| `filterSlides(filter)`, `unfilterSlides()` | Filter by selector, element collection or predicate `(index, element) => boolean`, or restore the filtered slides. |
+| `setOption(key, value)`, `setOption(partial)` | Apply one or more options. |
+| `setPosition()` | Recalculate layout and position. |
+| `refresh()` | Rebuild with the current options. |
+| `destroy()` | Tear down the carousel. Returns `undefined`. |
+| `getOption(key)` | Read a typed effective option value. |
+| `getOriginalSlide(slide)` | Resolve a loop clone to its original slide. |
+| `on(name, handler, options?)`, `off(name?, handler?)` | Subscribe to or remove instance event subscriptions. |
+| `element` | Root DOM element. |
+| `slides` | Read-only snapshot of original managed slides. |
+| `slideCount` | Count of currently managed original slides. |
+| `currentSlide` | Current slide index. |
+| `animating` | Whether a slide transition is active. |
+| `destroyed` | Whether the instance has been destroyed. |
 
-| Native method / property | Slick alias | Behavior |
-| --- | --- | --- |
-| `next()` | `slickNext()` | Navigate forward. |
-| `prev()` | `slickPrev()` | Navigate backward. |
-| `goTo(index, dontAnimate?)` | `slickGoTo(...)` | Navigate to a slide; pass true to skip animation. |
-| `getCurrent()` | `slickCurrentSlide()` | Return the current slide index. |
-| `pause()` | `slickPause()` | Pause autoplay. |
-| `play()` | `slickPlay()` | Enable/start autoplay. |
-| `addSlide(content, index?, addBefore?)` | `slickAdd(...)` | Insert a native node, node collection or trusted markup; without index, append (or prepend when the boolean argument is true). |
-| `removeSlide(index, removeBefore?, removeAll?)` | `slickRemove(...)` | Remove a slide; boolean first argument selects first/last slide, and removeAll requests removal of all slides. |
-| `filterSlides(filter)` | `slickFilter(...)` | Filter by selector, element collection or predicate `(index, element) => boolean`. |
-| `unfilterSlides()` | `slickUnfilter()` | Restore the previously filtered slides. |
-| `getOption(key)` | `slickGetOption(key)` | Get a typed option value. |
-| `setOption(key, value, refresh?)` | `slickSetOption(...)` | Set a typed option. |
-| `setOption(options, refresh?)` | `slickSetOption(...)` | Set several options. |
-| `setPosition()` | Same | Recalculate dimensions and position. |
-| `refresh()` | — | Rebuild the carousel with its current options. |
-| `getSlick()` | Same | Return the instance. |
-| `Slick.getInstance(target)` | — | Look up the live instance on a root or first selector match. |
-| `destroy()` | — | Tear down the carousel. |
-| `unslick()` | Same | Emit unslick and tear down the carousel. |
-| `getOriginalSlide(slide)` | — | Resolve a loop clone to its original slide. |
-| `element` | — | Root DOM element. |
-| `slides` | — | Read-only snapshot of original managed slides. |
-| `slideCount` | — | Count of currently managed original slides. |
-| `currentSlide` | — | Current slide index. |
-| `animating` | — | Whether a slide transition is active. |
-| `unslicked` | — | Whether the instance has been destroyed. |
+Every action from `next()` through `refresh()` returns the instance. Calls on
+a destroyed instance and invalid inputs such as an out-of-range removal index
+are no-ops. On a live instance, a string passed to `addSlide()` must be trusted
+HTML markup. A selector or plain text throws a `TypeError`. The `prevArrow`
+and `nextArrow` options still accept CSS selectors as well as markup or elements.
 
-Add/remove return false for invalid indices; successful calls do not return a
-value. Use the methods instead of manually modifying the generated track.
-Pass `refresh: true` to setOption when changing an option that needs a rebuild:
+Numeric `goTo()` follows the carousel's navigation steps. An element target
+selects the exact index of its closest managed slide, mapping a loop clone to
+its original. Elements from another carousel, including nested carousels, and
+filtered-out or detached elements are ignored. In a theme editor's block-select
+handler, pass the selected block directly.
 
 ```ts
-const count: number = slick.getOption("slidesToShow");
-slick.setOption("slidesToShow", count + 1, true);
-slick.setOption({ dots: true, arrows: false }, true);
+root.slick?.goTo(blockElement).pause();
 ```
 
-## 4.0.0 (unreleased)
+## Migrating from 3.x
+
+- Import the native class from the package root. The `./full` entry was removed
+  and image lazy-loading is in the core. The `./jquery` entry shares that class.
+- The ES2022 bundles require Chrome 88, Firefox 90 or Safari 15.4 and later.
+- Use the native method names above on instances. Switch `getSlick()` to
+  `Slick.getInstance(root)` or `root.slick`, `getCurrent()` and
+  `slickCurrentSlide()` to `currentSlide`, and `unslick()` to `destroy()`.
+  The `unslick` event remains available for responsive `"unslick"` and the
+  bridge's `unslick` command. The jQuery command table covers the legacy aliases.
+- Use the public getters for instance state because internals are private.
+  Rename `unslicked` to `destroyed`; use `getOption()` and `setOption()` for
+  options. Call `refresh()` and `destroy()` without arguments.
+- Action methods return the instance, including `addSlide()` and
+  `removeSlide()` when a call does nothing. Check `slideCount` or events if
+  you need to observe a change. Pass nodes or trusted markup to `addSlide()`.
+  Use `document.querySelectorAll()` before calling it if you have a selector.
+- Remove refresh flags from `setOption()`. Structural changes rebuild
+  automatically. Configure `on` and `signal` at creation.
+- Listen to native DOM events as `slick:<name>`. They bubble without
+  cancellation. Destructure the named fields in `event.detail`; 3.x's array
+  payloads are gone. `SlickEventMap` describes the detail objects. The native
+  `unslick` event from a manual bridge command carries a `null` breakpoint.
+- Pass a single short event name to `slick.on()`. The handler gets the detail
+  object and runs with the instance as `this`. It receives only that
+  carousel's events and is removed after `destroy`. Call the returned
+  unsubscribe function or use `off()` to remove subscriptions. Native
+  subscriptions no longer use namespaces, space-separated event names, or
+  special handling for a handler returning `false`.
+- Call `registerJQueryPlugin($)` to install `$.fn.slick`. Importing the bridge
+  has no registration side effect. It triggers legacy jQuery events directly
+  without patching `jQuery.event.special`. Actions visit all initialized
+  elements and return the collection, getters use the first initialized
+  element, and unknown commands throw a `TypeError`.
+
+### Behavior changes
 
 - A filter stays applied across refreshes and breakpoint changes. Call
   `unfilterSlides()` to show all retained originals. `destroy()` restores them
@@ -301,8 +338,7 @@ slick.setOption({ dots: true, arrows: false }, true);
   in order after `init`. Calling `destroy()` during setup aborts it and drops
   queued mutations.
 - Slick restores adopted arrow and dot attributes when it replaces or
-  releases those controls. Methods that change a destroyed carousel do
-  nothing. Add and remove return `false`, and getters still work.
+  releases those controls. Getters remain available after teardown.
 - Options follow the base and breakpoint precedence above. Autoplay creates
   an interval only when the effective `autoplay` is enabled.
 - `asNavFor` forwards accepted moves using the destination index. Earlier
@@ -384,22 +420,15 @@ With an HTML root, TypeScript infers the event from its prefixed name.
 root.addEventListener("slick:afterChange", (e) => e.detail.currentSlide);
 ```
 
-## Migration from Slick 1.8.1
+## Migrating from slick-carousel
 
-| jQuery integration | Native integration |
-| --- | --- |
-| `$(root).slick(options)` | `Slick.init(root, options)` |
-| `$(root).slick("getSlick")` | `root.slick` or `Slick.getInstance(root)` |
-| `$(root).slick("slickNext")` | `slick.next()` |
-| `$(root).slick("unslick")` | `slick.unslick()` |
-| `$(root).on("afterChange", handler)` | `slick.on("afterChange", handler)` or a native listener. |
-| `slick.$slider`, `slick.$slides` | `slick.element`, `slick.slides` |
-| jQuery DOM manipulation | `querySelector`, `classList`, native elements and arrays. |
+Use `Slick.init(root, options)` to initialize, `root.slick` or
+`Slick.getInstance(root)` to look up an instance, and `destroy()` to tear it
+down. Use the native method names and `slick:*` events. Slick retains its
+main CSS classes and list/track/slide structure. For integrations that still
+call `$.fn.slick`, register the optional bridge and use the command table below.
 
-Existing Slick class names and the generated list/track/slide structure are
-retained. Test actual integrations rather than assuming exact DOM parity.
-Preserve application-specific lazy initialization and responsive re-creation.
-Replace redundant event relays with the built-in `slick:*` DOM events.
+### DOM integration
 
 Infinite mode copies form controls with their `name` attributes intact.
 Checking a radio in a clone can uncheck an original radio of the same name
@@ -411,10 +440,10 @@ and reconnect.
 
 Destroy restores the attributes Slick manages on the original slides and
 adopted controls, and removes generated controls. Attributes Slick added
-are removed when they were originally absent. Slide
-additions, removals, filtering, and lazy-loaded image changes can persist
-after teardown. With a slide selector, other siblings can shift relative to
-the managed slides when the track is unwrapped. Grid teardown restores the
+are removed when they were originally absent. Slide additions, removals and
+lazy-loaded image changes can persist after teardown. With a slide selector,
+other siblings can shift relative to the managed slides when the track is
+unwrapped. Grid teardown restores the
 order of the managed slide elements. Whitespace and other non-element children
 can be lost when grid wrappers are built. As in Slick 1.8.1, a slide mutation
 during navigation can leave a queued completion for the pre-mutation slide index.
@@ -436,14 +465,43 @@ registerJQueryPlugin($);
 $(".carousel").slick({ slidesToShow: 2 });
 ```
 
-The bridge uses the main carousel class and can register automatically against
-a global jQuery. It does not replace an existing `$.fn.slick` by default.
+The bridge requires explicit registration. An existing `$.fn.slick` is
+preserved by default.
 For a lazy-loader placeholder, explicitly use
 `registerJQueryPlugin($, { replaceExisting: true })` before marking the module
 loaded. Never use that option to replace a live upstream carousel.
 The bridge triggers the legacy short event names with their positional
 arguments, including jQuery collections for lazy-load images. jQuery
 namespaces such as `afterChange.gallery` work as usual.
+
+### jQuery commands
+
+`$(selector).slick(options?)` reuses or creates an instance on every matched
+element and returns the collection. All action commands apply to every
+initialized match and return the collection. Getters return the first
+initialized match's value, or `undefined` if none exists. The bridge also
+accepts the native names in the second column wherever one is shown.
+
+| Legacy command | Native equivalent | Behavior |
+| --- | --- | --- |
+| `slickNext` | `next` | Action |
+| `slickPrev` | `prev` | Action |
+| `slickGoTo` | `goTo` | Action |
+| `slickPause` | `pause` | Action |
+| `slickPlay` | `play` | Action |
+| `slickAdd` | `addSlide` | Action |
+| `slickRemove` | `removeSlide` | Action |
+| `slickFilter` | `filterSlides` | Action |
+| `slickUnfilter` | `unfilterSlides` | Action |
+| `slickSetOption` | `setOption` | Action. The legacy trailing refresh boolean is ignored. |
+| `setPosition` | `setPosition` | Action |
+| `refresh` | `refresh` | Action |
+| `unslick` | `destroy` | Action. The `unslick` command emits the `unslick` event before tearing down. |
+| `slickGetOption` | `getOption` | Getter |
+| `slickCurrentSlide` | `currentSlide` | Getter |
+| `getSlick` | | Getter for the instance |
+
+Unknown commands throw a `TypeError`.
 
 ## Development
 

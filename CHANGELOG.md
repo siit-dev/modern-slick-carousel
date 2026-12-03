@@ -9,8 +9,8 @@ This project follows [Semantic Versioning](https://semver.org/).
 
 - Native DOM events use `slick:<name>`. They bubble without cancellation, and
   their `detail` is an object with named fields rather than a positional array.
-  `SlickEventMap` now describes those objects. A manual `unslick` carries a
-  `null` breakpoint in its native detail.
+  `SlickEventMap` now describes those objects. The jQuery `unslick` command
+  carries a `null` breakpoint in its native event detail.
 - `slick.on()` accepts one short event name and calls the handler with the detail
   object and the Slick instance as `this`. It returns an unsubscribe function.
   Native subscriptions drop jQuery-style namespaces, space-separated event
@@ -20,12 +20,30 @@ This project follows [Semantic Versioning](https://semver.org/).
   `destroy` event.
 - The jQuery bridge uses jQuery triggers for legacy names and positional
   arguments. It no longer patches `jQuery.event.special` for generic names.
+- Register the jQuery bridge explicitly with `registerJQueryPlugin($)`.
+  Importing the bridge has no registration side effect. Initialization reuses
+  existing instances, actions apply to every initialized element and return
+  the collection, and getters return the first initialized element's value.
+  Unknown commands throw a `TypeError`.
 - The `./full` entry was removed. Import from the package root for native
   image lazy-loading. The optional `./jquery` bridge uses the same class.
 - Instance internals are private. Read state through `element`, `slides`,
-  `slideCount`, `currentSlide`, `animating` and `unslicked`. Use `getOption()`
+  `slideCount`, `currentSlide`, `animating` and `destroyed`. Use `getOption()`
   and `setOption()` for options. Call `refresh()` and `destroy()` without
   internal lifecycle flags.
+- Instances expose native method names only. The `slick*` aliases remain
+  available as jQuery commands. Replace instance `getSlick()` with the
+  instance itself or a lookup, `getCurrent()` with `currentSlide`,
+  `unslick()` with `destroy()`, and `unslicked` with `destroyed`.
+  Responsive `"unslick"` and the `unslick` event are still supported.
+- Actions return the instance, including invalid calls and calls after
+  destroy. `addSlide()` and `removeSlide()` no longer return success flags.
+  Passing a selector or plain text to `addSlide()` throws a `TypeError`.
+  Pass trusted HTML markup or nodes. Arrow options still accept selectors.
+- `setOption()` takes a key and value or a partial options object. Live options
+  update the current build. An update containing a structural key rebuilds
+  once. The jQuery `slickSetOption` command ignores legacy refresh flags.
+  Passing `on` or `signal` to `setOption()` throws a `TypeError`.
 - ES2022 output requires Chrome 88, Firefox 90 or Safari 15.4 and later.
   See the browser requirements in the README.
 
@@ -38,6 +56,9 @@ This project follows [Semantic Versioning](https://semver.org/).
   core entry, along with the `SlickEvent<K>` type.
 - Pass `on` to subscribe during setup and `signal` to destroy the carousel on
   abort. Instance subscriptions also support `once` and an abort signal.
+- `goTo(element)` selects the exact index of the closest managed slide,
+  resolving loop clones to their originals. Foreign, nested-carousel,
+  filtered-out and detached elements are ignored.
 
 ### Fixes
 
@@ -50,8 +71,7 @@ This project follows [Semantic Versioning](https://semver.org/).
   during setup aborts it and discards queued mutations.
 - Restore adopted arrow and dot state and release their listeners when controls
   are replaced or destroyed.
-- Ignore mutations and navigation on a destroyed instance. Add and remove
-  return `false`, and getters remain available.
+- Ignore mutations and navigation on a destroyed instance. Getters remain available.
 - Use one shallow option merge for constructor, breakpoint and setter values.
   Ignore inherited keys, `undefined` and prototype-related keys.
 - Track base and effective options separately. Breakpoint overrides and derived

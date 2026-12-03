@@ -193,8 +193,8 @@ test("02 navigation requested from setPosition runs in order after init", async 
     element.addEventListener("slick:setPosition", (event) => {
       const { slick } = event.detail;
       slick.next();
-      slick.slickNext();
-      events.push(`setPosition:${slick.getCurrent()}`);
+      slick.next();
+      events.push(`setPosition:${slick.currentSlide}`);
     }, { once: true });
     element.addEventListener("slick:init", () => events.push("init"));
     element.addEventListener("slick:afterChange", (event) => {
@@ -227,7 +227,7 @@ test("02 destroying from setPosition aborts setup and releases registration", as
       sameMarkup: element.outerHTML === before,
       sameNodes: original.every((node, i) => node === element.childNodes[i]),
       registered: !!Slick.getInstance(element) || "slick" in element,
-      destroyed: slick.unslicked,
+      destroyed: slick.destroyed,
       events,
     };
   });

@@ -77,8 +77,10 @@ const log = document.getElementById("log")!;
 assert.equal(log.textContent?.match(/\binit\b/g)?.length, sliders.length);
 const regular = document.querySelector<HTMLElement>(".regular");
 assert.ok(regular?.slick);
-regular.slick.goTo(3, true);
-assert.match(log.textContent ?? "", /afterChange \{"currentSlide":3\}/);
+const block = regular.slick.slides[4].querySelector("img")!;
+regular.slick.goTo(block, true).pause();
+assert.equal(regular.slick.currentSlide, 4);
+assert.match(log.textContent ?? "", /afterChange \{"currentSlide":4\}/);
 
 console.log(
   "Demo page smoke test: " +

@@ -98,7 +98,9 @@ async function main() {
           const start = performance.now();
           const instance = new Slick(slider, options);
           const afterConstructor = performance.now();
-          if (!initialized) throw new Error("Benchmark carousel did not initialize synchronously");
+          if (!initialized || instance.destroyed) {
+            throw new Error("Benchmark carousel did not initialize synchronously");
+          }
           await nextFrame();
           const afterFrame = performance.now();
 

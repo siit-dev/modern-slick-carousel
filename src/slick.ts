@@ -155,11 +155,24 @@ const ADA_FOCUSABLE_SELECTOR =
   "a[href], area[href], button, input, select, textarea, iframe, audio[controls], video[controls], summary, [tabindex], [contenteditable]";
 const HTML_EXPR = /^(?:\s*(<[\w\W]+>)[^>]*)$/;
 const instances = new WeakMap<Element, Slick>();
+const liveOptions = new Set<string>([
+  "autoplay", "autoplaySpeed", "speed", "cssEase", "easing",
+  "pauseOnHover", "pauseOnFocus", "pauseOnDotsHover", "swipe", "draggable",
+  "touchMove", "touchThreshold", "edgeFriction", "waitForAnimate",
+  "focusOnChange", "focusOnSelect", "respectReducedMotion", "zIndex",
+]);
 // The optional bridge shares this dispatch point so it also sees events on
 // detached roots and roots constructed through the core entry.
 export const slickEventRelays = new Set<{
   [K in SlickEventName]: (detail: SlickEventMap[K]) => void;
 }>();
+const bridgeUnslickRequests = new WeakSet<Slick>();
+
+export function destroyWithUnslickEvent(slick: Slick): void {
+  bridgeUnslickRequests.add(slick);
+  slick.destroy();
+}
+
 // A descendant can be hidden by both its own carousel and an ancestor carousel.
 const suppressedTabIndexes = new WeakMap<Element, { value: string | null; count: number }>();
 const CONTROL_ATTRIBUTES = [
@@ -359,9 +372,9 @@ function appendSlickContent(parent: Element, content: SlickDomContent): void {
 }
 
 function resolveSlickInsertNodes(content: SlickDomContent): Node[] {
-  if (content == null) return [];
+  if (typeof content === "string") return Array.from(parseHtml(content).children);
   if (content instanceof Node) return [content];
-  return typeof content === "string" ? resolveElements(content) : Array.from(content);
+  return content && typeof content.length === "number" ? Array.from(content) : [];
 }
 
 function setArrowDisabledState(elements: Element[], disabled: boolean): void {
@@ -555,6 +568,8 @@ export class Slick {
   #breakpointSettings = new Map<number, SlickResponsiveBlock["settings"]>();
   #focussed = false;
   #interrupted = false;
+  #listHovered = false;
+  #dotsHovered = false;
   #paused = true;
   #positionProp: "left" | "top" | null = null;
   #suppressClick = false;
@@ -601,7 +616,7 @@ export class Slick {
   ): InstanceType<T> | undefined {
     const root = resolveTarget(target);
     const instance = root ? instances.get(root) : undefined;
-    return instance instanceof this && !instance.unslicked
+    return instance instanceof this && !instance.destroyed
       ? instance as InstanceType<T>
       : undefined;
   }
@@ -650,7 +665,7 @@ export class Slick {
   get slideCount(): number { return this.#slideCount; }
   get currentSlide(): number { return this.#currentSlide; }
   get animating(): boolean { return this.#animating; }
-  get unslicked(): boolean { return this.#unslicked; }
+  get destroyed(): boolean { return this.#destroyed; }
 
   #slideAt(index: number): HTMLElement | undefined {
     return this.#slides[index < 0 ? this.#slides.length + index : index];
@@ -724,7 +739,7 @@ export class Slick {
     let frame: number;
     const tick = (now: number) => {
       this.#pendingFrames.delete(frame);
-      if (this.#unslicked) return;
+      if (this.#destroyed) return;
       const progress = Math.min(1, Math.max(0, (now - start) / duration));
       const eased =
         easing === "swing" ? 0.5 - Math.cos(progress * Math.PI) / 2 : progress;
@@ -814,7 +829,7 @@ export class Slick {
   #schedule(callback: () => void, delay: number): void {
     const timer = setTimeout(() => {
       this.#pendingTimeouts.delete(timer);
-      if (!this.#unslicked) callback();
+      if (!this.#destroyed) callback();
     }, delay);
     this.#pendingTimeouts.add(timer);
   }
@@ -858,13 +873,14 @@ export class Slick {
   #animating = false;
   #autoPlayTimer: ReturnType<typeof setInterval> | null = null;
   #currentSlide = 0;
+  #exactPosition = false;
   #direction = 1;
   #listWidth: number | null = null;
   #listHeight: number | null = null;
   #slideCount = 0;
   #slideWidth = 0;
   #swipeLeft: number | null = null;
-  #unslicked = false;
+  #destroyed = false;
   #transformsEnabled = false;
   #gesture: PointerGesture | null = null;
 
@@ -888,7 +904,7 @@ export class Slick {
       ? settings.signal : undefined;
     if (signal?.aborted) {
       this.#rootNodes = [];
-      this.#unslicked = true;
+      this.#destroyed = true;
       this.#constructing = false;
       return;
     }
@@ -934,7 +950,7 @@ export class Slick {
         return;
       }
       for (const action of actions) {
-        if (this.#unslicked) break;
+        if (this.#destroyed) break;
         action();
       }
       if (creation) this.#constructing = false;
@@ -948,7 +964,7 @@ export class Slick {
   }
 
   #deferMutation(action: () => void): boolean {
-    if (this.#unslicked || this.#destroyRequested) return true;
+    if (this.#destroyed || this.#destroyRequested) return true;
     if (!this.#setupActions) return false;
     this.#setupActions.push(action);
     return true;
@@ -1031,26 +1047,32 @@ export class Slick {
     }
   }
 
-  addSlide(markup: SlickDomContent, index?: number | boolean, addBefore?: boolean): boolean | void {
-    return this.slickAdd(markup, index, addBefore);
-  }
-  slickAdd(markup: SlickDomContent, index?: number | boolean, addBefore?: boolean): boolean | void {
-    if (this.#unslicked) return false;
-    if (this.#deferMutation(() => this.slickAdd(markup, index, addBefore))) return;
+  addSlide(content: SlickDomContent, index?: number | boolean, addBefore?: boolean): this {
+    if (this.#destroyed || this.#destroyRequested) return this;
+    if (typeof content === "string" && !isHtml(content)) {
+      throw new TypeError("addSlide expects HTML markup or nodes");
+    }
+    if (this.#deferMutation(() => this.addSlide(content, index, addBefore))) return this;
     if (typeof index === "boolean") {
       addBefore = index;
       index = undefined;
-    } else if (typeof index === "number" && (index < 0 || index >= this.#slideCount)) {
-      return false;
+    } else if (index !== undefined && (!Number.isInteger(index) || index < 0 || index >= this.#slideCount)) {
+      return this;
     }
 
     const slideTrack = this.#slideTrack;
-    if (!slideTrack) return false;
+    if (!slideTrack) return this;
+    const nodes = resolveSlickInsertNodes(content);
+    if (!nodes.length || nodes.some((node) =>
+      !(node instanceof Node) || node.nodeType === Node.DOCUMENT_NODE ||
+      node.nodeType === Node.DOCUMENT_TYPE_NODE || node.nodeType === Node.ATTRIBUTE_NODE ||
+      node.contains(slideTrack),
+    )) return this;
     const target = typeof index === "number" ? this.#slideAt(index) : undefined;
     this.#runSetup(() => {
       this.#unload();
       const fragment = document.createDocumentFragment();
-      for (const node of resolveSlickInsertNodes(markup)) fragment.appendChild(node);
+      for (const node of nodes) fragment.appendChild(node);
       const added = directChildrenMatching(fragment, this.#options.slide);
       const anchor = target && (this.#rowContents.get(target) ?? [target]);
       const before = target
@@ -1072,6 +1094,7 @@ export class Slick {
       this.#slides.forEach((slide, i) => slide.setAttribute("data-slick-index", String(i)));
       this.#reinit();
     });
+    return this;
   }
 
   #animateHeight(): void {
@@ -1164,7 +1187,7 @@ export class Slick {
     if (this.#deferMutation(() => this.#syncNavigation(index, autoplay))) return;
     if (this.#animating && this.#options.waitForAnimate) return;
     this.#slideHandler(index, true, false, autoplay);
-    if (!this.#unslicked && this.#slideCount <= this.#options.slidesToShow && index < this.#slideCount) {
+    if (!this.#destroyed && this.#slideCount <= this.#options.slidesToShow && index < this.#slideCount) {
       this.#setSlideClasses(index);
     }
   }
@@ -1186,7 +1209,7 @@ export class Slick {
 
   #autoPlay(): void {
     this.#autoPlayClear();
-    if (!this.#unslicked && this.#options.autoplay && this.#slideCount > this.#options.slidesToShow) {
+    if (!this.#destroyed && !this.#paused && this.#options.autoplay && this.#slideCount > this.#options.slidesToShow) {
       this.#autoPlayTimer = setInterval(
         () => this.#autoPlayIterator(),
         this.#options.autoplaySpeed,
@@ -1201,7 +1224,10 @@ export class Slick {
 
   #autoPlayIterator(): void {
     let slideTo = this.#currentSlide + this.#options.slidesToScroll;
-    if (!this.#paused && !this.#interrupted && !this.#focussed && !this.#gesture) {
+    if (!this.#paused && !this.#interrupted && !this.#gesture &&
+        !(this.#options.pauseOnFocus && this.#focussed) &&
+        !(this.#options.pauseOnHover && this.#listHovered) &&
+        !(this.#options.pauseOnDotsHover && this.#dotsHovered)) {
       if (this.#options.infinite === false) {
         if (
           this.#direction === 1 &&
@@ -1516,6 +1542,11 @@ export class Slick {
   }
 
   destroy(): void {
+    if (bridgeUnslickRequests.delete(this)) {
+      // The legacy command emits before teardown and defers until setup has unwound.
+      if (this.#deferMutation(() => destroyWithUnslickEvent(this))) return;
+      fireEvent(this.#root, "unslick", { slick: this, breakpoint: null });
+    }
     if (this.#setupActions) {
       this.#destroyRequested = true;
       return;
@@ -1524,9 +1555,9 @@ export class Slick {
   }
 
   #teardown(refresh: boolean, rollback = false): void {
-    if (this.#unslicked) return;
+    if (this.#destroyed) return;
     if (!refresh) {
-      this.#unslicked = true;
+      this.#destroyed = true;
       this.#removeAbortListener?.();
       this.#removeAbortListener = undefined;
       this.#instanceEvents?.abort();
@@ -1643,20 +1674,34 @@ export class Slick {
     slide.style.zIndex = String(this.#options.zIndex - 2);
   }
 
-  filterSlides(filter: SlickFilter): void {
-    this.slickFilter(filter);
-  }
-  slickFilter(filter: SlickFilter): void {
-    if (this.#deferMutation(() => this.slickFilter(filter)) || filter == null) return;
-    this.#runSetup(() => {
+  filterSlides(filter: SlickFilter): this {
+    if (this.#deferMutation(() => this.filterSlides(filter)) || filter == null) return this;
+    let selection: string | SlickFilterCallback | Set<Element>;
+    if (typeof filter === "string") {
+      try {
+        this.#root.matches(filter);
+      } catch (error) {
+        if (error instanceof this.#root.ownerDocument.defaultView!.DOMException &&
+            error.name === "SyntaxError") return this;
+        throw error;
+      }
+      selection = filter;
+    } else if (typeof filter === "function") {
+      selection = filter;
+    } else {
+      if (typeof filter.length !== "number") return this;
+      const elements = Array.from(filter);
+      if (elements.some((element) => !(element instanceof Element))) return this;
       // Grid sections are rebuilt. Track node selections by the cells they contain.
-      this.#filter = typeof filter === "string" || typeof filter === "function"
-        ? filter
-        : new Set(Array.from(filter).flatMap((element) => this.#rowContents.get(element) ?? [element]));
+      selection = new Set(elements.flatMap((element) => this.#rowContents.get(element) ?? [element]));
+    }
+    this.#runSetup(() => {
+      this.#filter = selection;
       this.#unload();
       this.#applyFilter();
       this.#reinit();
     });
+    return this;
   }
 
   #filteredSlides(): HTMLElement[] {
@@ -1704,12 +1749,6 @@ export class Slick {
       this.#focussed = false;
       this.#autoPlay();
     }
-  }
-  getCurrent(): number {
-    return this.#currentSlide;
-  }
-  slickCurrentSlide(): number {
-    return this.#currentSlide;
   }
 
   #getDotCount(): number {
@@ -1769,6 +1808,8 @@ export class Slick {
 
   #getLeft(slideIndex: number): number {
     const slidesToShow = this.#effectiveSlidesToShow();
+    // Element selection can change the current slide even when the whole track fits.
+    if (this.#exactPosition && this.#slideCount <= slidesToShow) slideIndex = 0;
     let targetLeft: number,
       verticalHeight: number,
       verticalOffset = 0,
@@ -1793,7 +1834,7 @@ export class Slick {
         }
         verticalOffset = verticalHeight * slidesToShow * coef;
       }
-      if (this.#slideCount % this.#options.slidesToScroll !== 0) {
+      if (!this.#exactPosition && this.#slideCount % this.#options.slidesToScroll !== 0) {
         if (
           slideIndex + this.#options.slidesToScroll > this.#slideCount &&
           this.#slideCount > slidesToShow
@@ -1894,9 +1935,6 @@ export class Slick {
   getOption<K extends keyof SlickOptions>(option: K): EffectiveOptions[K] {
     return this.#options[option];
   }
-  slickGetOption<K extends keyof SlickOptions>(option: K): EffectiveOptions[K] {
-    return this.#options[option];
-  }
 
   #getNavigableIndexes(): number[] {
     let breakPoint = 0,
@@ -1925,9 +1963,6 @@ export class Slick {
     return indexes;
   }
 
-  getSlick(): SlickInstance {
-    return this;
-  }
 
   #getSlideCount(): number {
     const { swipeToSlide, centerMode, vertical, rtl, slidesToScroll } = this.#options;
@@ -1946,12 +1981,23 @@ export class Slick {
     return Math.abs(index - this.#currentSlide) || 1;
   }
 
-  goTo(slide: number, dontAnimate?: boolean): void {
-    if (this.#deferMutation(() => this.goTo(slide, dontAnimate))) return;
-    this.#goToIndex(parseInt(String(slide), 10), dontAnimate);
-  }
-  slickGoTo(slide: number, dontAnimate?: boolean): void {
-    this.goTo(slide, dontAnimate);
+  goTo(target: number | Element, dontAnimate?: boolean): this {
+    if (this.#deferMutation(() => this.goTo(target, dontAnimate))) return this;
+    if (typeof target === "number") {
+      if (Number.isFinite(target)) this.#goToIndex(parseInt(String(target), 10), dontAnimate);
+      return this;
+    }
+
+    const track = this.#slideTrack;
+    if (!(target instanceof Element) || !target.isConnected || target === track ||
+        !track?.contains(target) || owningCarousel(target) !== this) return this;
+    let slide = target;
+    while (slide.parentElement && slide.parentElement !== track) slide = slide.parentElement;
+    if (slide instanceof HTMLElement) {
+      const index = this.#slides.indexOf(this.getOriginalSlide(slide));
+      if (index !== -1) this.#slideHandler(index, false, dontAnimate, false, true);
+    }
+    return this;
   }
 
   #init(creation = false): void {
@@ -2060,10 +2106,11 @@ export class Slick {
         this.#goToIndex(elementSiblingIndex(item) * this.#options.slidesToScroll);
         (item.firstElementChild as HTMLElement | null)?.focus?.({ preventScroll: true });
       }, { signal });
-      if (this.#options.pauseOnDotsHover === true) {
-        item.addEventListener("mouseenter", () => this.#interrupt(true), { signal });
-        item.addEventListener("mouseleave", () => this.#interrupt(false), { signal });
-      }
+      item.addEventListener("mouseenter", () => { this.#dotsHovered = true; }, { signal });
+      item.addEventListener("mouseleave", () => {
+        this.#dotsHovered = false;
+        if (this.#options.pauseOnDotsHover) this.#autoPlay();
+      }, { signal });
     }
     if (this.#options.accessibility === true) {
       dots.addEventListener("keydown", keydown, { signal });
@@ -2077,10 +2124,11 @@ export class Slick {
     const track = this.#slideTrack;
     if (!list || !track) return;
 
-    if (this.#options.pauseOnHover) {
-      list.addEventListener("mouseenter", () => this.#interrupt(true), { signal });
-      list.addEventListener("mouseleave", () => this.#interrupt(false), { signal });
-    }
+    list.addEventListener("mouseenter", () => { this.#listHovered = true; }, { signal });
+    list.addEventListener("mouseleave", () => {
+      this.#listHovered = false;
+      if (this.#options.pauseOnHover) this.#autoPlay();
+    }, { signal });
     const touchAction = list.style.getPropertyValue("touch-action");
     const touchActionPriority = list.style.getPropertyPriority("touch-action");
     list.style.setProperty("touch-action", this.#options.vertical ? "pan-x" : "pan-y");
@@ -2101,9 +2149,9 @@ export class Slick {
     if (this.#options.accessibility) {
       list.addEventListener("keydown", (event) => this.#keyHandler(event), { signal });
     }
-    if (this.#options.focusOnSelect) {
-      track.addEventListener("click", (event) => this.#selectHandler(event), { signal });
-    }
+    track.addEventListener("click", (event) => {
+      if (this.#options.focusOnSelect) this.#selectHandler(event);
+    }, { signal });
     track.addEventListener("dragstart", (event) => {
       if (!this.#ownsEvent(event)) return;
       const draggable = closestMatchingElement(event.target, '[draggable="true"]');
@@ -2343,12 +2391,10 @@ export class Slick {
     this.#initUI();
   }
 
-  next(): void {
-    if (this.#deferMutation(() => this.next())) return;
+  next(): this {
+    if (this.#deferMutation(() => this.next())) return this;
     this.#goToRelative("next");
-  }
-  slickNext(): void {
-    this.next();
+    return this;
   }
 
   #orientationChange(): void {
@@ -2356,26 +2402,24 @@ export class Slick {
     this.#position();
   }
 
-  pause(): void {
-    if (this.#deferMutation(() => this.pause())) return;
+  pause(): this {
+    if (this.#deferMutation(() => this.pause())) return this;
     this.#autoPlayClear();
     this.#paused = true;
-  }
-  slickPause(): void {
-    this.pause();
+    return this;
   }
 
-  play(): void {
-    if (this.#deferMutation(() => this.play())) return;
+  play(): this {
+    if (this.#deferMutation(() => this.play())) return this;
     this.#baseOptions = mergeOptions(this.#baseOptions, { autoplay: true });
     this.#computeOptions();
     this.#paused = false;
     this.#focussed = false;
     this.#interrupted = false;
+    this.#listHovered = false;
+    this.#dotsHovered = false;
     this.#autoPlay();
-  }
-  slickPlay(): void {
-    this.play();
+    return this;
   }
 
   #startMotion(index: number, autoplay: boolean): SlideMotion {
@@ -2424,20 +2468,19 @@ export class Slick {
     }
   }
 
-  prev(): void {
-    if (this.#deferMutation(() => this.prev())) return;
+  prev(): this {
+    if (this.#deferMutation(() => this.prev())) return this;
     this.#goToRelative("previous");
-  }
-  slickPrev(): void {
-    this.prev();
+    return this;
   }
 
-  refresh(): void {
-    if (this.#deferMutation(() => this.refresh())) return;
+  refresh(): this {
+    if (this.#deferMutation(() => this.refresh())) return this;
     this.#runSetup(() => {
       this.#updateBreakpoint(true);
       if (!this.#destroyRequested) this.#rebuild();
     });
+    return this;
   }
 
   #rebuild(initializing?: boolean): void {
@@ -2447,6 +2490,7 @@ export class Slick {
     this.#listWidth = null;
     this.#listHeight = null;
     this.#slideCount = 0;
+    this.#exactPosition = false;
     this.#slideWidth = 0;
     this.#slideTrack = null;
     this.#slides = [];
@@ -2515,25 +2559,24 @@ export class Slick {
       this.#windowDelay = window.setTimeout(() => {
         this.#windowWidth = window.innerWidth;
         this.#checkResponsive();
-        if (!this.#unslicked) this.#position();
+        if (!this.#destroyed) this.#position();
       }, 50);
     }
   }
 
-  removeSlide(index: number | boolean, removeBefore?: boolean, removeAll?: boolean): boolean | void {
-    return this.slickRemove(index, removeBefore, removeAll);
-  }
-  slickRemove(index: number | boolean, removeBefore?: boolean, removeAll?: boolean): boolean | void {
-    if (this.#unslicked) return false;
-    if (this.#deferMutation(() => this.slickRemove(index, removeBefore, removeAll))) return;
+  removeSlide(index: number | boolean, removeBefore?: boolean, removeAll?: boolean): this {
+    if (this.#destroyed) return this;
+    if (this.#deferMutation(() => this.removeSlide(index, removeBefore, removeAll))) return this;
     if (typeof index === "boolean") {
       removeBefore = index;
       index = removeBefore === true ? 0 : this.#slideCount - 1;
-    } else {
+    } else if (Number.isInteger(index)) {
       index = removeBefore === true ? --index : index;
+    } else {
+      return this;
     }
     if (this.#slideCount < 1 || index < 0 || index > this.#slideCount - 1)
-      return false;
+      return this;
 
     const removed = removeAll ? this.#allSlides.slice() : [this.#slides[index]];
     this.#runSetup(() => {
@@ -2553,6 +2596,7 @@ export class Slick {
       }
       this.#reinit();
     });
+    return this;
   }
 
   #setCSS(position: number): void {
@@ -2684,53 +2728,77 @@ export class Slick {
     }
   }
 
-  setOption<K extends keyof SlickOptions>(option: K, value: SlickOptions[K], refresh?: boolean): void;
-  setOption(options: Partial<SlickOptions>, refresh?: boolean): void;
-  setOption(option: keyof SlickOptions | Partial<SlickOptions>, value?: SlickOptions[keyof SlickOptions], refresh = false): void {
-    this.#updateOptions(option, value, refresh);
-  }
+  setOption<K extends keyof SlickOptions>(option: K, value: SlickOptions[K]): this;
+  setOption(options: Partial<SlickOptions>): this;
+  setOption(option: keyof SlickOptions | Partial<SlickOptions>, value?: SlickOptions[keyof SlickOptions]): this {
+    if (this.#destroyed || this.#destroyRequested) return this;
+    const source = typeof option === "string" ? { [option]: value } : option;
+    if (!source || typeof source !== "object") return this;
+    if (Object.prototype.hasOwnProperty.call(source, "on") ||
+        Object.prototype.hasOwnProperty.call(source, "signal")) {
+      throw new TypeError("Slick: setOption cannot change on or signal. Pass them when creating the carousel.");
+    }
 
-  slickSetOption<K extends keyof SlickOptions>(option: K, value: SlickOptions[K], refresh?: boolean): void;
-  slickSetOption(options: Partial<SlickOptions>, refresh?: boolean): void;
-  slickSetOption(option: keyof SlickOptions | Partial<SlickOptions>, value?: SlickOptions[keyof SlickOptions], refresh = false): void {
-    this.#updateOptions(option, value, refresh);
-  }
+    const entries = Object.keys(source)
+      .filter((key) => Object.prototype.hasOwnProperty.call(Slick.defaults, key) || key === "onClone")
+      .map((key) => [key, source[key as keyof SlickOptions]] as const)
+      .filter(([, setting]) => setting !== undefined);
+    if (entries.length === 0) return this;
+    const patch: Partial<SlickOptions> = Object.fromEntries(entries);
+    if (this.#deferMutation(() => this.setOption(patch))) return this;
 
-  #updateOptions(option: keyof SlickOptions | Partial<SlickOptions>, value?: SlickOptions[keyof SlickOptions], refresh = false): void {
-    if (this.#deferMutation(() => this.#updateOptions(option, value, refresh))) return;
+    const previous = this.#options;
+    this.#baseOptions = mergeOptions(this.#baseOptions, patch);
+    if (entries.every(([key]) => liveOptions.has(key))) {
+      this.#computeOptions();
+      this.#applyLiveOptions(previous);
+      return this;
+    }
+
     let breakpointChanged = false;
     this.#runSetup(() => {
-      if (typeof option === "object" && option !== null) {
-        this.#baseOptions = mergeOptions(this.#baseOptions, option);
-        refresh = value === true;
-      } else if (typeof option === "string") {
-        this.#baseOptions = mergeOptions(this.#baseOptions, { [option]: value });
-      }
-      this.#registerBreakpoints();
+      if (patch.responsive !== undefined || patch.mobileFirst !== undefined) this.#registerBreakpoints();
       breakpointChanged = this.#updateBreakpoint();
       if (this.#destroyRequested) return;
       if (!breakpointChanged) this.#computeOptions();
-      if (refresh) {
-        this.#rebuild(true);
-        if (this.#destroyRequested) return;
-        if (breakpointChanged) fireEvent(this.#root, "breakpoint", { slick: this, breakpoint: this.#activeBreakpoint });
-        fireEvent(this.#root, "reInit", { slick: this });
-      } else if (!this.#options.autoplay) {
-        this.#autoPlayClear();
-      }
+      this.#rebuild(true);
+      if (this.#destroyRequested) return;
+      if (breakpointChanged) fireEvent(this.#root, "breakpoint", { slick: this, breakpoint: this.#activeBreakpoint });
+      fireEvent(this.#root, "reInit", { slick: this });
     });
-    if (breakpointChanged && this.#unslicked) {
+    if (breakpointChanged && this.#destroyed) {
       fireEvent(this.#root, "breakpoint", { slick: this, breakpoint: this.#activeBreakpoint });
+    }
+    return this;
+  }
+
+  #applyLiveOptions(previous: EffectiveOptions): void {
+    const { autoplay, autoplaySpeed, draggable, fade, pauseOnFocus, zIndex } = this.#options;
+    if (autoplay !== previous.autoplay) {
+      this.#paused = !autoplay;
+      this.#interrupted = this.#root.ownerDocument.hidden;
+    }
+    if (autoplay !== previous.autoplay || autoplaySpeed !== previous.autoplaySpeed) this.#autoPlay();
+    if (draggable !== previous.draggable) this.#list?.classList.toggle("draggable", draggable);
+    if (pauseOnFocus !== previous.pauseOnFocus) {
+      this.#focussed = pauseOnFocus && this.#root.contains(this.#root.ownerDocument.activeElement);
+    }
+    if (fade && zIndex !== previous.zIndex) {
+      // Move the existing layers together without resetting an in-progress fade.
+      for (const slide of this.#slides) {
+        slide.style.zIndex = String(Number(slide.style.zIndex) + zIndex - previous.zIndex);
+      }
     }
   }
 
-  setPosition(): void {
-    if (this.#deferMutation(() => this.setPosition())) return;
+  setPosition(): this {
+    if (this.#deferMutation(() => this.setPosition())) return this;
     this.#position();
+    return this;
   }
 
   #position(): void {
-    if (this.#unslicked || this.#destroyRequested) return;
+    if (this.#destroyed || this.#destroyRequested) return;
     this.#setDimensions();
     this.#setHeight();
     if (this.#options.fade === false)
@@ -2765,7 +2833,7 @@ export class Slick {
   #focusSlideOrList(slide?: HTMLElement): void {
     const list = this.#list;
     slide?.focus({ preventScroll: true });
-    if (!this.#unslicked && this.#list === list && (!slide || slide.ownerDocument.activeElement !== slide)) {
+    if (!this.#destroyed && this.#list === list && (!slide || slide.ownerDocument.activeElement !== slide)) {
       list?.focus({ preventScroll: true });
     }
   }
@@ -2826,7 +2894,10 @@ export class Slick {
       }
       currentSlide?.classList.add("slick-center");
     } else {
-      if (index >= 0 && index <= this.#slideCount - this.#options.slidesToShow) {
+      if (this.#exactPosition && !this.#options.infinite) {
+        const start = Math.max(0, Math.min(index, this.#slideCount - this.#options.slidesToShow));
+        addClassToSlice(originalSlides, start, start + this.#options.slidesToShow, "slick-active");
+      } else if (index >= 0 && index <= this.#slideCount - this.#options.slidesToShow) {
         addClassToSlice(
           originalSlides,
           index,
@@ -2843,7 +2914,7 @@ export class Slick {
             : index;
 
         if (
-          this.#options.slidesToShow === this.#options.slidesToScroll &&
+          !this.#exactPosition && this.#options.slidesToShow === this.#options.slidesToScroll &&
           this.#slideCount - index < this.#options.slidesToShow
         ) {
           addClassToSlice(
@@ -2881,7 +2952,7 @@ export class Slick {
 
     if (focusWillBeHidden) {
       this.#focusSlideOrList(currentSlide?.classList.contains("slick-active") ? currentSlide : undefined);
-      if (this.#unslicked || this.#destroyRequested || this.#buildEvents !== build ||
+      if (this.#destroyed || this.#destroyRequested || this.#buildEvents !== build ||
           (currentSlide && !currentSlide.classList.contains("slick-current"))) return;
     }
 
@@ -2936,11 +3007,6 @@ export class Slick {
     }
   }
 
-  #interrupt(toggle: boolean): void {
-    if (!toggle) this.#autoPlay();
-    this.#interrupted = toggle;
-  }
-
   #selectHandler(event: Event): void {
     if (!this.#ownsEvent(event)) return;
     const targetSlide = closestSlickSlide(event.target);
@@ -2957,14 +3023,15 @@ export class Slick {
     this.#slideHandler(index);
   }
 
-  #slideHandler(index: number, sync = false, dontAnimate = false, autoplay = false): void {
-    if (this.#unslicked || this.#destroyRequested || this.#slideCount === 0 || !Number.isFinite(index)) return;
+  #slideHandler(index: number, sync = false, dontAnimate = false, autoplay = false, exact = false): void {
+    if (this.#destroyed || this.#destroyRequested || this.#slideCount === 0 || !Number.isFinite(index)) return;
     if (this.#animating && this.#options.waitForAnimate) return;
     const oldSlide = this.#currentSlide;
     if (this.#options.fade && oldSlide === index) return;
 
     const slidesToScroll = this.#options.slidesToScroll;
-    if (!this.#options.infinite && (index < 0 || index > this.#lastNavigableIndex())) {
+    // An element selects an original even if it is beyond the final pagination step.
+    if (!exact && !this.#options.infinite && (index < 0 || index > this.#lastNavigableIndex())) {
       if (!this.#options.fade) {
         const motion = this.#startMotion(oldSlide, autoplay);
         const complete = () => this.#completeMotion(motion);
@@ -2997,6 +3064,7 @@ export class Slick {
       return;
     }
     this.#currentSlide = animSlide;
+    this.#exactPosition = exact;
     this.#setSlideClasses(animSlide);
     if (!sync && animSlide !== oldSlide) this.#asNavFor(animSlide, autoplay);
     if (this.#motion !== motion || this.#destroyRequested) {
@@ -3165,7 +3233,7 @@ export class Slick {
     const { direction, edgeHit, length, minSwipe, trackMoved } = gesture;
     const track = this.#slideTrack;
     if (edgeHit) fireEvent(this.#root, "edge", { slick: this, direction });
-    if (this.#unslicked || this.#slideTrack !== track) return;
+    if (this.#destroyed || this.#slideTrack !== track) return;
 
     if (length >= minSwipe) {
       const forward = direction === "left" || direction === "down";
@@ -3196,17 +3264,15 @@ export class Slick {
     if (gesture.trackMoved) this.#setCSS(this.#getLeft(this.#currentSlide));
   }
 
-  unfilterSlides(): void {
-    this.slickUnfilter();
-  }
-  slickUnfilter(): void {
-    if (this.#deferMutation(() => this.slickUnfilter()) || this.#filter === null) return;
+  unfilterSlides(): this {
+    if (this.#deferMutation(() => this.unfilterSlides()) || this.#filter === null) return this;
     this.#runSetup(() => {
       this.#filter = null;
       this.#unload();
       this.#applyFilter();
       this.#reinit();
     });
+    return this;
   }
 
   #unload(resetSlides = true): void {
@@ -3214,6 +3280,8 @@ export class Slick {
     this.#buildEvents = null;
     this.#lazyBuild = null;
     this.#releaseControls();
+    this.#listHovered = false;
+    this.#dotsHovered = false;
     this.#autoPlayClear();
     this.#removeClones();
     if (!resetSlides) return;
@@ -3221,12 +3289,6 @@ export class Slick {
     removeClassName(this.#slides, "slick-slide slick-active slick-visible slick-current");
     setAttributesOnElements(this.#slides, { "aria-hidden": "true" });
     for (const slide of this.#slides) slide.style.width = "";
-  }
-
-  unslick(fromBreakpoint?: number): void {
-    if (this.#deferMutation(() => this.unslick(fromBreakpoint))) return;
-    fireEvent(this.#root, "unslick", { slick: this, breakpoint: fromBreakpoint ?? null });
-    this.destroy();
   }
 
   #updateArrows(): void {
@@ -3261,8 +3323,10 @@ export class Slick {
   }
 
   #updateDots(): void {
-    const activeDotIndex = Math.floor(this.#currentSlide / this.#options.slidesToScroll);
-    for (const [index, item] of directDotItems(this.#dots).entries()) {
+    const items = directDotItems(this.#dots);
+    const dotIndex = Math.floor(this.#currentSlide / this.#options.slidesToScroll);
+    const activeDotIndex = this.#exactPosition ? Math.min(items.length - 1, dotIndex) : dotIndex;
+    for (const [index, item] of items.entries()) {
       const active = index === activeDotIndex;
       item.classList.toggle("slick-active", active);
       if (this.#options.accessibility) {
@@ -3290,7 +3354,7 @@ export class Slick {
     handler: SlickEventHandler<K, this>,
     { signal, once }: { signal?: AbortSignal; once?: boolean } = {},
   ): () => void {
-    if (this.#unslicked || signal?.aborted) return () => {};
+    if (this.#destroyed || signal?.aborted) return () => {};
     const type = `slick:${name}`;
     const listener = (event: Event) => {
       const { detail } = event as SlickEvent<K>;

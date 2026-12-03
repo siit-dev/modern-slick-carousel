@@ -159,7 +159,16 @@ for (const teardown of ["destroy", "unslick"] as const) {
       slick.next();
       const controls = root.querySelectorAll(".slick-arrow, .slick-dots").length;
       const direction = root.getAttribute("dir");
-      slick[teardown]();
+      if (teardown === "unslick") {
+        const { registerJQueryPlugin } = await import("/dist/jquery.js");
+        const $ = Object.assign(() => ({ trigger() {} }), {
+          fn: { slick: undefined as ((command: string) => unknown) | undefined },
+        });
+        registerJQueryPlugin($);
+        $.fn.slick!.call([root], "unslick");
+      } else {
+        slick.destroy();
+      }
       return { before, after: root.outerHTML, controls, direction };
     }, teardown);
     expect(state.controls).toBe(3);

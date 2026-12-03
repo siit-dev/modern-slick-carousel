@@ -37,7 +37,7 @@ test("add/remove/filter/unfilter keep slide ordering and indexes coherent", asyn
   expect(state.dataIndexes).toEqual(["0", "1", "2", "3"]);
 
   await page.evaluate(() => {
-    (window as typeof window & { mutationSlick: any }).mutationSlick.slickAdd(
+    (window as typeof window & { mutationSlick: any }).mutationSlick.addSlide(
       '<div class="slide" data-keep="true">slide-5</div>',
     );
   });
@@ -49,7 +49,7 @@ test("add/remove/filter/unfilter keep slide ordering and indexes coherent", asyn
   await page.evaluate(() => {
     (
       window as typeof window & { mutationSlick: any }
-    ).mutationSlick.slickRemove(1);
+    ).mutationSlick.removeSlide(1);
   });
   state = await readState(page);
   expect(state.totalSlides).toBe(4);
@@ -59,7 +59,7 @@ test("add/remove/filter/unfilter keep slide ordering and indexes coherent", asyn
   await page.evaluate(() => {
     (
       window as typeof window & { mutationSlick: any }
-    ).mutationSlick.slickFilter((_index: number, slide: HTMLElement) => {
+    ).mutationSlick.filterSlides((_index: number, slide: HTMLElement) => {
       const keep = slide.matches(".slide")
         ? slide.dataset.keep
         : slide.querySelector<HTMLElement>(".slide")?.dataset.keep;
@@ -75,7 +75,7 @@ test("add/remove/filter/unfilter keep slide ordering and indexes coherent", asyn
   await page.evaluate(() => {
     (
       window as typeof window & { mutationSlick: any }
-    ).mutationSlick.slickUnfilter();
+    ).mutationSlick.unfilterSlides();
   });
   state = await readState(page);
   expect(state.totalSlides).toBe(4);
