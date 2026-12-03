@@ -30,6 +30,16 @@ type Destroyed = Assert<Equal<typeof slick.destroyed, boolean>>;
 type Scrollable = Assert<Equal<typeof slick.scrollable, boolean>>;
 // @ts-expect-error scrollable is read-only
 slick.scrollable = true;
+type Suspended = Assert<Equal<typeof slick.suspended, boolean>>;
+// @ts-expect-error suspended is read-only
+slick.suspended = false;
+const reversible = new Slick(root, {
+  reslick: true,
+  responsive: [{ breakpoint: 768, settings: "unslick" }],
+});
+reversible.setOption("reslick", false);
+const reslick = reversible.getOption("reslick");
+type Reslick = Assert<Equal<typeof reslick, boolean>>;
 slick.setOption("pauseOnOutOfView", 0.5);
 const pauseOnOutOfView = slick.getOption("pauseOnOutOfView");
 type PauseOnOutOfView = Assert<Equal<typeof pauseOnOutOfView, boolean | number>>;

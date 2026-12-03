@@ -61,6 +61,15 @@ This project follows [Semantic Versioning](https://semver.org/).
   autoplay. Hover, focus, swipe and `pauseOnOutOfView` leave it unchanged.
 - The read-only `scrollable` getter reports whether the current build has
   more navigable slides than fit. It returns `false` after destroy.
+- `reslick: true` makes a responsive `"unslick"` reversible. Entering the
+  breakpoint fires `unslick`, restores the DOM and suspends the carousel: the
+  instance stays registered with its subscriptions and breakpoint watching.
+  Leaving it builds the carousel again at the remembered slide and fires
+  `reInit` (`init` for a first build), then `breakpoint`. A carousel created
+  inside the breakpoint starts suspended without events. Navigation and slide
+  methods are no-ops while suspended; `setOption()` builds as soon as the
+  options allow. The read-only `suspended` getter reports the state.
+  `reslick` is ignored inside `responsive` settings.
 - Pass `on` to subscribe during setup and `signal` to destroy the carousel on
   abort. Instance subscriptions also support `once` and an abort signal.
 - `goTo(element)` selects the exact index of the closest managed slide,
@@ -96,7 +105,9 @@ This project follows [Semantic Versioning](https://semver.org/).
   layout values stay effective only where applicable. `setOption()` and
   `play()` persist changes in the base.
 - Replace the breakpoint registry when changing `responsive` without mutating
-  the supplied array.
+  the supplied array. A new list that turns the active breakpoint into
+  `"unslick"` now unslicks the carousel instead of rebuilding it with the base
+  options.
 - Start autoplay intervals only when effective autoplay is enabled.
 - Preserve manual autoplay pauses across carousel rebuilds.
 - Send only accepted moves to linked carousels, using the destination index.

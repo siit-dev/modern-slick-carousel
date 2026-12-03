@@ -412,6 +412,62 @@ assert.equal(
 
 console.log("  ✓ Responsive 'unslick' setting destroys slider at breakpoint");
 
+// --- Test 5e: with reslick, "unslick" suspends and the same instance builds again ---
+const reslickRoot = dom.window.document.createElement("div");
+for (let index = 1; index <= 4; index += 1) {
+  const slide = dom.window.document.createElement("div");
+  slide.textContent = `reslick ${index}`;
+  reslickRoot.appendChild(slide);
+}
+dom.window.document.body.appendChild(reslickRoot);
+reslickRoot.style.width = "800px";
+const reslickMarkup = reslickRoot.innerHTML;
+const reslickEvents: string[] = [];
+for (const name of ["init", "reInit", "unslick", "breakpoint", "destroy"] as const) {
+  reslickRoot.addEventListener(`slick:${name}`, () => reslickEvents.push(name));
+}
+const reslickSlick = new Slick(reslickRoot, {
+  slidesToShow: 2,
+  infinite: false,
+  speed: 0,
+  respondTo: "slider",
+  reslick: true,
+  responsive: [{ breakpoint: 600, settings: "unslick" }],
+});
+reslickSlick.goTo(2);
+
+reslickRoot.style.width = "480px";
+await changeOrientation();
+assert.equal(reslickSlick.suspended, true, "reslick: the carousel is suspended");
+assert.equal(reslickSlick.destroyed, false, "reslick: a suspension is not a destroy");
+assert.equal(Slick.getInstance(reslickRoot), reslickSlick, "reslick: the instance stays registered");
+assert.equal(Slick.getOrCreateInstance(reslickRoot), reslickSlick, "reslick: no duplicate is created");
+assert.equal(reslickRoot.innerHTML, reslickMarkup, "reslick: the DOM is restored");
+assert.equal(reslickRoot.getAttribute("class"), null, "reslick: no classes are left on the root");
+assert.equal(reslickSlick.currentSlide, 2, "reslick: the slide is remembered");
+assert.equal(reslickSlick.slideCount, 4, "reslick: the restored slides are counted");
+assert.equal(reslickSlick.scrollable, false, "reslick: a suspended carousel cannot scroll");
+assert.deepEqual(reslickEvents, ["init", "unslick"]);
+assert.equal(reslickSlick.next(), reslickSlick, "reslick: navigation is a chainable no-op");
+assert.equal(reslickRoot.innerHTML, reslickMarkup);
+
+reslickRoot.style.width = "800px";
+await changeOrientation();
+assert.equal(reslickSlick.suspended, false, "reslick: the carousel builds again");
+assert.ok(reslickRoot.classList.contains("slick-initialized"));
+assert.equal(reslickSlick.currentSlide, 2, "reslick: the remembered slide is restored");
+assert.deepEqual(reslickEvents, ["init", "unslick", "reInit", "breakpoint"]);
+
+reslickRoot.style.width = "480px";
+await changeOrientation();
+reslickSlick.destroy();
+assert.deepEqual(reslickEvents.slice(-2), ["unslick", "destroy"], "reslick: destroy ends a suspension");
+assert.equal(reslickSlick.suspended, false);
+assert.equal(Slick.getInstance(reslickRoot), undefined);
+assert.equal(reslickRoot.innerHTML, reslickMarkup);
+reslickRoot.remove();
+console.log("  ✓ Responsive 'unslick' with reslick suspends, resumes at its slide and destroys cleanly");
+
 // --- Test 6: jQuery plugin stays opt-in --------------------------------
 // Lightweight stub: jQuery-like minimum surface.
 type JqBoundHandler = { name: string; handler: (...args: any[]) => void };
