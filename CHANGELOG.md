@@ -16,6 +16,34 @@ This project follows [Semantic Versioning](https://semver.org/).
 - ES2022 output requires Chrome 88, Firefox 90 or Safari 15.4 and later.
   See the browser requirements in the README.
 
+### Fixes
+
+- Keep filtered originals in order across rebuilds and restore them by identity
+  on destroy, including grid cells. Preserve original inline styles and remove
+  the `style` attribute if it was originally absent. Slide additions and removals
+  update the retained set.
+- Restore the DOM and release instance registration and resources when setup
+  fails. Defer callback-driven mutations until after `init`. A destroy request
+  during setup aborts it and discards queued mutations.
+- Restore adopted arrow and dot state and release their listeners when controls
+  are replaced or destroyed.
+- Ignore mutations and navigation on a destroyed instance. Add and remove
+  return `false`, and getters remain available.
+- Use one shallow option merge for constructor, breakpoint and setter values.
+  Ignore inherited keys, `undefined` and prototype-related keys.
+- Track base and effective options separately. Breakpoint overrides and derived
+  layout values stay effective only where applicable. `setOption()` and
+  `play()` persist changes in the base.
+- Replace the breakpoint registry when changing `responsive` without mutating
+  the supplied array.
+- Start autoplay intervals only when effective autoplay is enabled.
+- Send only accepted moves to linked carousels, using the destination index.
+- Keep earlier CSS completions from interrupting newer movement and fade
+  transitions. Preserve JavaScript position, height and opacity queues per
+  element and deliver `afterChange` events in navigation order.
+- Reuse in-flight lazy image requests across refreshes and ignore stale build
+  callbacks.
+
 ## 3.0.0 — 2026-12-02
 
 First release under the new package name **`@smartimpact-it/modern-slick-carousel`**.

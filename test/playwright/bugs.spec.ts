@@ -58,6 +58,7 @@ for (const resize of [false, true]) {
       await expect
         .poll(() => readEvents(page, id))
         .toEqual([{ name: "breakpoint", breakpoint: 900 }]);
+      await expect(page.locator(originalSlides)).toHaveText(["A", "C"]);
     }
 
     await destroy(page, id);
@@ -71,13 +72,85 @@ for (const resize of [false, true]) {
     );
     await original.dispose();
 
-    // BUG(4.0): Destroy discards slides that were filtered out — remove test.fail() when fixed
-    test.fail();
     expect(restored).toEqual(
       ["A", "B", "C"].map((text) => ({ text, sameNode: true })),
     );
   });
 }
+
+test("01 repeated filters and both rebuild methods retain the full slide set", async ({ page }) => {
+  await page.goto(fixture);
+  const id = await mount(page, root, { ...instant, infinite: false });
+  await page.locator(root).evaluate(async (element) => {
+    const path = "/dist/modern-slick.js";
+    const { default: Slick }: typeof import("../../dist/modern-slick.js") = await import(path);
+    const slick = Slick.getInstance(element)!;
+    slick.filterSlides((_index, slide) => slide.textContent !== "B");
+    slick.filterSlides((_index, slide) => slide.textContent !== "A");
+  });
+  await expect(page.locator(originalSlides)).toHaveText(["B", "C"]);
+
+  await setOption(page, id, "dots", true, true);
+  await expect(page.locator(originalSlides)).toHaveText(["B", "C"]);
+  await page.locator(root).evaluate(async (element) => {
+    const path = "/dist/modern-slick.js";
+    const { default: Slick }: typeof import("../../dist/modern-slick.js") = await import(path);
+    const slick = Slick.getInstance(element)!;
+    slick.refresh();
+  });
+  await expect(page.locator(originalSlides)).toHaveText(["B", "C"]);
+  await page.locator(root).evaluate(async (element) => {
+    const path = "/dist/modern-slick.js";
+    const { default: Slick }: typeof import("../../dist/modern-slick.js") = await import(path);
+    const slick = Slick.getInstance(element)!;
+    slick.unfilterSlides();
+    slick.unfilterSlides();
+  });
+  await expect(page.locator(originalSlides)).toHaveText(["A", "B", "C"]);
+});
+
+test("01 removing a visible slide retains the hidden original and the order of additions", async ({ page }) => {
+  await page.goto(fixture);
+  const restored = await page.locator(root).evaluate(async (element) => {
+    const path = "/dist/modern-slick.js";
+    const { default: Slick }: typeof import("../../dist/modern-slick.js") = await import(path);
+    const [a, b] = Array.from(element.children);
+    const slick = new Slick(element, { rows: 0, speed: 0, infinite: false });
+    slick.filterSlides((_index, slide) => slide !== b);
+    slick.removeSlide(1);
+    const added = document.createElement("div");
+    added.textContent = "D";
+    slick.addSlide(added, 0, false);
+    slick.destroy();
+    return Array.from(element.children).every((node, i) => node === [a, added, b][i])
+      ? Array.from(element.children, (node) => node.textContent)
+      : [];
+  });
+  expect(restored).toEqual(["A", "D", "B"]);
+});
+
+test("01 filtering grid sections preserves the original nodes, order and styles on destroy", async ({ page }) => {
+  await page.goto(fixture);
+  const result = await page.locator(root).evaluate(async (element) => {
+    const path = "/dist/modern-slick.js";
+    const { default: Slick }: typeof import("../../dist/modern-slick.js") = await import(path);
+    element.firstElementChild!.setAttribute("style", "color: red");
+    element.children[1].setAttribute("style", "");
+    const original = Array.from(element.children);
+    const markup = element.innerHTML;
+    const slick = new Slick(element, { rows: 2, speed: 0, infinite: false });
+    slick.filterSlides([slick.slides[1]]);
+    slick.refresh();
+    const filtered = slick.slides.map((slide) => slide.textContent);
+    slick.destroy();
+    return {
+      filtered,
+      sameNodes: original.every((node, i) => node === element.children[i]),
+      sameMarkup: element.innerHTML === markup,
+    };
+  });
+  expect(result).toEqual({ filtered: ["C"], sameNodes: true, sameMarkup: true });
+});
 
 test("02 a thrown paging callback rolls back init and allows retry", async ({
   page,
@@ -104,13 +177,63 @@ test("02 a thrown paging callback rolls back init and allows retry", async ({
     retryIndex = null;
   }
 
-  // BUG(4.0): A failed constructor leaves DOM and instance registration behind — remove test.fail() when fixed
-  test.fail();
   expect({ initialized, listCount, registered, retryIndex }).toEqual({
     initialized: false,
     listCount: 0,
     registered: false,
     retryIndex: 0,
+  });
+});
+
+test("02 navigation requested from setPosition runs in order after init", async ({ page }) => {
+  await page.goto(fixture);
+  const events = await page.locator(root).evaluate(async (element) => {
+    const path = "/dist/modern-slick.js";
+    const { default: Slick }: typeof import("../../dist/modern-slick.js") = await import(path);
+    const events: string[] = [];
+    element.addEventListener("setPosition", (event) => {
+      const [slick] = (event as CustomEvent<[InstanceType<typeof Slick>]>).detail;
+      slick.next();
+      slick.slickNext();
+      events.push(`setPosition:${slick.getCurrent()}`);
+    }, { once: true });
+    element.addEventListener("init", () => events.push("init"));
+    element.addEventListener("afterChange", (event) => {
+      events.push(`afterChange:${(event as CustomEvent).detail[1]}`);
+    });
+    new Slick(element, { rows: 0, speed: 0, infinite: false });
+    return events;
+  });
+  expect(events).toEqual(["setPosition:0", "init", "afterChange:1", "afterChange:2"]);
+});
+
+test("02 destroying from setPosition aborts setup and releases registration", async ({ page }) => {
+  await page.goto(fixture);
+  const result = await page.locator(root).evaluate(async (element) => {
+    const path = "/dist/modern-slick.js";
+    const { default: Slick }: typeof import("../../dist/modern-slick.js") = await import(path);
+    const before = element.outerHTML;
+    const original = Array.from(element.childNodes);
+    const events: string[] = [];
+    element.addEventListener("setPosition", (event) => {
+      const [slick] = (event as CustomEvent<[InstanceType<typeof Slick>]>).detail;
+      slick.next();
+      slick.destroy();
+    }, { once: true });
+    for (const name of ["init", "beforeChange", "afterChange", "destroy"]) {
+      element.addEventListener(name, () => events.push(name));
+    }
+    const slick = new Slick(element, { rows: 2, rtl: true, autoplay: true });
+    return {
+      sameMarkup: element.outerHTML === before,
+      sameNodes: original.every((node, i) => node === element.childNodes[i]),
+      registered: !!Slick.getInstance(element) || "slick" in element,
+      destroyed: slick.unslicked,
+      events,
+    };
+  });
+  expect(result).toEqual({
+    sameMarkup: true, sameNodes: true, registered: false, destroyed: true, events: ["destroy"],
   });
 });
 
@@ -295,6 +418,7 @@ test("08 replacing an external arrow releases its listener and Slick attributes"
   const afterOldClick = await current(page, id);
   const oldState = await old.evaluate((button) => ({
     classes: Array.from(button.classList),
+    style: button.getAttribute("style"),
     ariaDisabled: button.getAttribute("aria-disabled"),
     ariaHidden: button.getAttribute("aria-hidden"),
     tabindex: button.getAttribute("tabindex"),
@@ -303,12 +427,11 @@ test("08 replacing an external arrow releases its listener and Slick attributes"
   await page.locator("#new-next").click();
   expect(await current(page, id)).toBe(1);
 
-  // BUG(4.0): Replacing an external arrow leaves Slick attributes on the previous button.
-  test.fail();
   expect({ afterOldClick, oldState }).toEqual({
     afterOldClick: 0,
     oldState: {
       classes: ["custom"],
+      style: null,
       ariaDisabled: null,
       ariaHidden: null,
       tabindex: null,
@@ -351,8 +474,6 @@ test("09 destroyed instances ignore slide and option mutators", async ({
   const afterFilter = await markup();
   const events = await readEvents(page, id);
 
-  // BUG(4.0): Mutating a destroyed instance still rebuilds parts of the carousel — remove test.fail() when fixed
-  test.fail();
   expect({ afterAdd, afterSetOption, afterFilter, events }).toEqual({
     afterAdd: restored,
     afterSetOption: restored,
@@ -462,8 +583,6 @@ test("13 an undefined slidesToShow uses the default one-slide layout", async ({
   expect(widths).toHaveLength(3);
   expect(listWidth).toBeGreaterThan(0);
 
-  // BUG(4.0): Explicit undefined overrides the default slidesToShow — remove test.fail() when fixed
-  test.fail();
   expect({ widths, active }).toEqual({
     widths: [listWidth, listWidth, listWidth],
     active: [0],
@@ -478,8 +597,6 @@ test("14 data-slick cannot set inherited option values", async ({ page }) => {
   const id = await mount(page, root, instant);
   const polluted = await getOption(page, id, "polluted");
 
-  // BUG(4.0): data-slick can override the options object's prototype — remove test.fail() when fixed
-  test.fail();
   expect(polluted).toBeUndefined();
 });
 
@@ -502,9 +619,35 @@ test("15 replacing responsive settings discards the old breakpoints", async ({
   );
   const slidesToShow = await getOption(page, id, "slidesToShow");
 
-  // BUG(4.0): Updating responsive settings retains obsolete breakpoints — remove test.fail() when fixed
-  test.fail();
   expect(slidesToShow).toBe(1);
+});
+
+test("options changed during a breakpoint survive leaving it while overrides still win", async ({ page }) => {
+  await page.setViewportSize({ width: 700, height: 600 });
+  await page.goto(fixture);
+  const id = await mount(page, root, {
+    ...instant,
+    slidesToScroll: 2,
+    zIndex: 1,
+    responsive: [{ breakpoint: 900, settings: { centerMode: true, slidesToShow: 2 } }],
+  });
+  expect(await getOption(page, id, "slidesToScroll")).toBe(1);
+
+  await setOption(page, id, "slidesToShow", 3, false);
+  await setOption(page, id, "arrows", false, true);
+  expect(await getOption(page, id, "slidesToShow")).toBe(2);
+  expect(await getOption(page, id, "arrows")).toBe(false);
+
+  await page.setViewportSize({ width: 1100, height: 600 });
+  await expect.poll(() => getOption(page, id, "slidesToShow")).toBe(3);
+  expect(await getOption(page, id, "slidesToScroll")).toBe(2);
+  expect(await getOption(page, id, "arrows")).toBe(false);
+  await expect(page.locator(root).locator(".slick-arrow")).toHaveCount(0);
+
+  await setOption(page, id, "fade", true, false);
+  expect(await getOption(page, id, "zIndex")).toBe(3);
+  await setOption(page, id, "fade", false, false);
+  expect(await getOption(page, id, "zIndex")).toBe(1);
 });
 
 test("16 disabled autoplay creates no live interval after a slide add or hover", async ({
@@ -521,8 +664,6 @@ test("16 disabled autoplay creates no live interval after a slide add or hover",
   await page.locator("#outside").hover();
   const afterHover = (await readCounts()).timers.intervals;
 
-  // BUG(4.0): Reinit and hover exit create autoplay intervals while autoplay is off — remove test.fail() when fixed
-  test.fail();
   expect({ afterAdd, afterHover }).toEqual({
     afterAdd: baseline,
     afterHover: baseline,
@@ -550,8 +691,6 @@ test("17 a rejected non-infinite move leaves its linked carousel in place", asyn
   expect(await current(page, main)).toBe(2);
   const linkedIndex = await current(page, thumbs);
 
-  // BUG(4.0): asNavFor forwards a move before the originating carousel rejects it — remove test.fail() when fixed
-  test.fail();
   expect(linkedIndex).toBe(2);
 });
 
@@ -606,12 +745,35 @@ test("18 the first completion does not terminate a superseding CSS transition", 
   const finalOffset = -1200;
   await expect.poll(() => trackOffset(page, root)).toBeCloseTo(finalOffset);
 
-  // BUG(4.0): The first completion clears the second transition and snaps the track — remove test.fail() when fixed
-  test.fail();
   expect({
     transitionActive: midway.transition !== "",
     stillMoving: Math.abs(midway.offset - finalOffset) > 1,
   }).toEqual({ transitionActive: true, stillMoving: true });
+});
+
+test("18 the latest CSS fade keeps running after an earlier completion", async ({ page }) => {
+  await pauseClock(page);
+  await page.goto(fixture);
+  const id = await mount(page, root, {
+    rows: 0, speed: 300, waitForAnimate: false, fade: true,
+  });
+  await recordEvents(page, id, ["afterChange"]);
+  await next(page, id);
+  await page.clock.runFor(64);
+  await next(page, id);
+  await page.clock.runFor(250);
+
+  expect(await readEvents(page, id)).toEqual([{ name: "afterChange", currentSlide: 1 }]);
+  const incoming = page.locator(originalSlides).nth(2);
+  expect(await incoming.evaluate((slide) => slide.style.transition)).toContain("300ms");
+
+  await page.clock.runFor(80);
+  expect(await readEvents(page, id)).toEqual([
+    { name: "afterChange", currentSlide: 1 },
+    { name: "afterChange", currentSlide: 2 },
+  ]);
+  await expect(incoming).toHaveCSS("opacity", "1");
+  await expect(page.locator(originalSlides).nth(1)).toHaveCSS("opacity", "0");
 });
 
 for (const status of [200, 404]) {
@@ -660,7 +822,6 @@ for (const status of [200, 404]) {
 
 test("19 a breakpoint refresh makes only one request per pending lazy image URL", async ({
   page,
-  browserName,
 }) => {
   await page.setViewportSize({ width: 1100, height: 600 });
   await page.goto(fixture);
@@ -704,8 +865,6 @@ test("19 a breakpoint refresh makes only one request per pending lazy image URL"
     );
   const counts = paths.map((path) => hits.filter((hit) => hit === path).length);
 
-  // BUG(4.0): Chromium re-requests URLs when progressive loading sets the displayed image — remove test.fail() when fixed
-  test.fail(browserName === "chromium");
   expect(counts).toEqual([1, 1]);
 });
 

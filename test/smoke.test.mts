@@ -583,31 +583,6 @@ assert.equal(
 console.log("  ✓ $.fn.slick adapter works (init + methods + event args)");
 
 // --- Test 7: core bundle lazyLoad ------------------------------
-const originalCreateElement = dom.window.document.createElement.bind(
-  dom.window.document,
-);
-(dom.window.document as any).createElement = ((
-  tagName: string,
-  options?: ElementCreationOptions,
-) => {
-  if (String(tagName).toLowerCase() === "img") {
-    let srcValue = "";
-    return {
-      onload: null,
-      onerror: null,
-      set src(value: string) {
-        srcValue = value;
-        dom.window.setTimeout(() => this.onload && this.onload(), 0);
-      },
-      get src() {
-        return srcValue;
-      },
-    } as any;
-  }
-
-  return originalCreateElement(tagName as any, options as any);
-}) as any;
-
 const lazyEl = dom.window.document.createElement("div");
 lazyEl.id = "lazy-carousel";
 lazyEl.innerHTML = `
@@ -630,7 +605,11 @@ const lazySlick = new Slick(lazyEl, {
 });
 assert.equal(Slick.getInstance(lazyEl), lazySlick);
 
-await new Promise((r) => dom.window.setTimeout(r, 400));
+// JSDOM does not fetch these images. Deliver the load event on the image
+// whose source Slick assigned, as the browser would.
+for (const image of lazyEl.querySelectorAll("img[src]")) {
+  image.dispatchEvent(new dom.window.Event("load"));
+}
 
 assert.match(
   lazyLoadedSource,
@@ -645,7 +624,6 @@ assert.equal(
   "core build clears lazy attributes after load",
 );
 lazySlick.destroy();
-(dom.window.document as any).createElement = originalCreateElement;
 console.log("  ✓ core bundle lazyLoad path works");
 
 // --- Compatibility regressions ----------------------------------------

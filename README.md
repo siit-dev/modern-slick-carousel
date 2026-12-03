@@ -112,8 +112,19 @@ ignored; supply valid option values.
 
 ## Options
 
-All options are optional when constructing an instance. Defaults below reflect
-`Slick.defaults`; responsive settings can override them.
+All options are optional. The base options combine `Slick.defaults`,
+constructor settings, the root's `data-slick` JSON, and subsequent
+`setOption()` changes, in that order. Each merge is shallow and copies own
+enumerable keys. It ignores `undefined`, `__proto__`, `constructor`, and
+`prototype`.
+
+The active breakpoint overrides the base. `getOption()` returns the effective
+value, including adjustments such as `slidesToScroll: 1` in center mode.
+`setOption()` and `play()` update the base even while a breakpoint is active.
+For example, if the active breakpoint sets `slidesToShow: 2` and you call
+`setOption("slidesToShow", 3)`, the effective value remains `2` until you leave
+that breakpoint. Setting `responsive` replaces the entire breakpoint list.
+Pass `true` as the refresh argument to rebuild with the effective options.
 
 | Option | Default | Description |
 | --- | --- | --- |
@@ -175,10 +186,11 @@ elements for dynamically generated controls.
 ### Animation behavior
 
 With `useCSS: false`, movement, fade and adaptive-height animations use
-`requestAnimationFrame`. Element-based JavaScript position, height and opacity
-animations are queued per element. Transform fallback animations are independent,
-as in Slick 1.8.1. CSS transitions and independent transforms can overlap when
-`waitForAnimate: false`. Zero speed is immediate when no animation is queued.
+`requestAnimationFrame`. JavaScript left/top movement (also used with
+`useTransform: false`), height and opacity animations run in order on each
+element. JavaScript transform animations run independently, as in Slick 1.8.1.
+With `waitForAnimate: false`, a new CSS transition takes precedence over an
+earlier one. Zero speed is immediate when no animation is queued.
 Third-party jQuery easing plugins are not supported.
 
 ### Clones
@@ -274,9 +286,25 @@ slick.setOption("slidesToShow", count + 1, true);
 slick.setOption({ dots: true, arrows: false }, true);
 ```
 
-The single-option responsive setter merges settings by breakpoint. For a
-fundamental DOM layout change (such as switching grid rows), prefer destroying
-and recreating the carousel with new options.
+## 4.0.0 (unreleased)
+
+- A filter stays applied across refreshes and breakpoint changes. Call
+  `unfilterSlides()` to show all retained originals. `destroy()` restores them
+  in order, including grid cells, with their original node identity.
+- If setup throws, the carousel restores the DOM and releases its instance
+  registration so you can retry. Mutations requested by setup callbacks run
+  in order after `init`. Calling `destroy()` during setup aborts it and drops
+  queued mutations.
+- Slick restores adopted arrow and dot attributes when it replaces or
+  releases those controls. Methods that change a destroyed carousel do
+  nothing. Add and remove return `false`, and getters still work.
+- Options follow the base and breakpoint precedence above. Autoplay creates
+  an interval only when the effective `autoplay` is enabled.
+- `asNavFor` forwards accepted moves using the destination index. Earlier
+  CSS completions leave the latest transition active. Completed moves emit
+  `afterChange` in navigation order.
+- Lazy loading reuses each image's in-flight or completed request across
+  refreshes. Image events follow the current build.
 
 ## Events
 
@@ -362,10 +390,9 @@ also have their own custom element lifecycle. When Slick moves original
 slides into or out of a connected track, their custom elements can disconnect
 and reconnect.
 
-Destroy restores the attributes Slick manages on the current original slides
-and removes generated controls. For externally supplied arrows, Slick clears
-its control classes, ARIA state, `tabindex`, and inline `display`; save and
-restore those attributes yourself if the arrows had previous values. Slide
+Destroy restores the attributes Slick manages on the original slides and
+adopted controls, and removes generated controls. Attributes Slick added
+are removed when they were originally absent. Slide
 additions, removals, filtering, and lazy-loaded image changes can persist
 after teardown. With a slide selector, other siblings can shift relative to
 the managed slides when the track is unwrapped. Grid teardown restores the
