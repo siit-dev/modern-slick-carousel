@@ -290,7 +290,7 @@ dom.window.document.body.appendChild(responsive);
 responsive.style.width = "640px";
 
 const responsiveSlick = new Slick(responsive, {
-  slidesToShow: 3,
+  slidesToShow: 4,
   infinite: false,
   arrows: false,
   dots: false,
@@ -302,9 +302,10 @@ const responsiveSlick = new Slick(responsive, {
 
 assert.equal(
   responsiveSlick.getOption("slidesToShow"),
-  3,
+  4,
   "responsive base settings are active above breakpoint",
 );
+assert.equal(responsiveSlick.scrollable, false, "four slides fit when four are shown");
 const breakpoints: Array<number | null> = [];
 responsiveSlick.on("breakpoint", ({ breakpoint }) => breakpoints.push(breakpoint));
 responsive.style.width = "480px";
@@ -319,6 +320,7 @@ assert.equal(
   1,
   "responsive settings apply when slider width shrinks",
 );
+assert.equal(responsiveSlick.scrollable, true, "more slides than fit at the breakpoint");
 
 responsive.style.width = "640px";
 await changeOrientation();
@@ -329,12 +331,19 @@ assert.equal(
 );
 assert.equal(
   responsiveSlick.getOption("slidesToShow"),
-  3,
+  4,
   "responsive settings reset to original when width grows",
 );
+assert.equal(responsiveSlick.scrollable, false, "all slides fit again above the breakpoint");
 
+responsiveSlick.setOption("slidesToShow", 3);
+assert.equal(responsiveSlick.scrollable, true, "setOption makes the carousel scrollable");
+responsiveSlick.setOption("slidesToShow", 5);
+assert.equal(responsiveSlick.scrollable, false, "fewer slides than slots fit");
+responsiveSlick.setOption("slidesToShow", 3);
 responsiveSlick.destroy();
-console.log("  ✓ Slider-width responsive breakpoints apply and reset");
+assert.equal(responsiveSlick.scrollable, false, "a destroyed carousel cannot scroll");
+console.log("  ✓ Slider-width breakpoints apply and reset, and scrollable reflects the current build");
 
 // --- Test 5d: responsive "unslick" setting destroys slider at breakpoint ---
 const unslickable = dom.window.document.createElement("div");

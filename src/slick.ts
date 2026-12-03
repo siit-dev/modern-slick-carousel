@@ -55,7 +55,7 @@ export interface SlickOptions {
   pauseOnHover: boolean;
   pauseOnFocus: boolean;
   pauseOnDotsHover: boolean;
-  pauseOnOutOfView: boolean;
+  pauseOnOutOfView: boolean | number;
   respectReducedMotion: boolean;
   respondTo: "window" | "slider" | "min";
   responsive: SlickResponsiveBlock[] | null;
@@ -119,6 +119,8 @@ type SlickDOMEventMap = {
 
 declare global {
   interface HTMLElementEventMap extends SlickDOMEventMap {}
+  interface DocumentEventMap extends SlickDOMEventMap {}
+  interface WindowEventMap extends SlickDOMEventMap {}
 }
 
 type SwipeDirection = "left" | "right" | "up" | "down";
@@ -685,6 +687,8 @@ export class Slick {
   /** Whether autoplay is manually paused or disabled by the effective option. */
   get paused(): boolean { return this.#manuallyPaused || !this.#options.autoplay; }
   get destroyed(): boolean { return this.#destroyed; }
+  /** Whether the current build has more navigable slides than fit. */
+  get scrollable(): boolean { return !this.#destroyed && this.#slideCount > this.#options.slidesToShow; }
 
   #slideAt(index: number): HTMLElement | undefined {
     return this.#slides[index < 0 ? this.#slides.length + index : index];
@@ -1000,6 +1004,15 @@ export class Slick {
       options.centerMode = false;
       options.zIndex = typeof options.zIndex === "number" ? Math.max(3, options.zIndex) : Slick.defaults.zIndex;
     }
+    const { pauseOnOutOfView } = options;
+    options.pauseOnOutOfView = typeof pauseOnOutOfView === "number"
+      ? Math.min(1, Math.max(0, pauseOnOutOfView || 0))
+      : Boolean(pauseOnOutOfView);
+    if (options.pauseOnOutOfView !== this.#options.pauseOnOutOfView) {
+      // An observer's thresholds are fixed at construction, including across breakpoint rebuilds.
+      this.#intersectionObserver?.disconnect();
+      this.#intersectionObserver = null;
+    }
     this.#options = options;
   }
 
@@ -1258,7 +1271,7 @@ export class Slick {
 
   #autoPlayIterator(): void {
     let slideTo = this.#currentSlide + this.#options.slidesToScroll;
-    const hidden = this.#options.pauseOnOutOfView
+    const hidden = this.#options.pauseOnOutOfView !== false
       ? this.#outOfView || this.#root.ownerDocument.hidden
       : this.#pageHidden;
     if (!this.#manuallyPaused && !hidden && !this.#gesture &&
@@ -1298,7 +1311,7 @@ export class Slick {
       addClassName(prevArrowElements, "slick-arrow");
       addClassName(nextArrowElements, "slick-arrow");
 
-      if (this.#slideCount > this.#options.slidesToShow) {
+      if (this.scrollable) {
         removeClassName(prevArrowElements, "slick-hidden");
         removeAttributesFromElements(prevArrowElements, "aria-hidden tabindex");
         removeClassName(nextArrowElements, "slick-hidden");
@@ -1361,7 +1374,7 @@ export class Slick {
   #buildDots(): void {
     if (
       this.#options.dots === true &&
-      this.#slideCount > this.#options.slidesToShow
+      this.scrollable
     ) {
       const slider = this.#root;
       slider.classList.add("slick-dotted");
@@ -2138,16 +2151,20 @@ export class Slick {
   }
 
   #observeVisibility(): void {
-    if (!this.#options.pauseOnOutOfView) {
-      this.#intersectionObserver?.disconnect();
-      this.#intersectionObserver = null;
+    const setting = this.#options.pauseOnOutOfView;
+    if (setting === false) {
       this.#outOfView = false;
     } else if (!this.#intersectionObserver && typeof IntersectionObserver !== "undefined") {
+      const threshold = setting === true ? 0 : setting;
       this.#outOfView = true;
       this.#intersectionObserver = new IntersectionObserver((entries, observer) => {
         if (this.#intersectionObserver !== observer) return;
-        this.#outOfView = !entries[entries.length - 1].isIntersecting;
-      }, { threshold: 0 });
+        const entry = entries[entries.length - 1];
+        // Use the browser's stored cutoff, with a small tolerance: at exactly the threshold
+        // some engines (WebKit) report a ratio a hair below it because of sub-pixel layout.
+        this.#outOfView =
+          !entry.isIntersecting || entry.intersectionRatio + 0.001 < observer.thresholds[0];
+      }, { threshold });
       this.#intersectionObserver.observe(this.#root);
     }
   }
@@ -2176,7 +2193,7 @@ export class Slick {
     const dots = this.#dots;
     if (!dots || this.#options.dots !== true || this.#slideCount <= this.#options.slidesToShow) return;
     for (const item of directDotItems(dots)) {
-      if (this.#options.pauseOnOutOfView && item.matches(":hover")) this.#dotsHovered = true;
+      if (this.#options.pauseOnOutOfView !== false && item.matches(":hover")) this.#dotsHovered = true;
       item.addEventListener("click", () => {
         this.#goToIndex(elementSiblingIndex(item) * this.#options.slidesToScroll);
         (item.firstElementChild as HTMLElement | null)?.focus?.({ preventScroll: true });
@@ -2199,7 +2216,7 @@ export class Slick {
     const track = this.#slideTrack;
     if (!list || !track) return;
 
-    if (this.#options.pauseOnOutOfView) this.#listHovered = list.matches(":hover");
+    if (this.#options.pauseOnOutOfView !== false) this.#listHovered = list.matches(":hover");
     list.addEventListener("mouseenter", () => { this.#listHovered = true; }, { signal });
     list.addEventListener("mouseleave", () => {
       this.#listHovered = false;
@@ -2240,7 +2257,7 @@ export class Slick {
   #initializeFocusEvents(): void {
     const signal = this.#buildEvents?.signal;
     if (!signal) return;
-    if (this.#options.pauseOnOutOfView) {
+    if (this.#options.pauseOnOutOfView !== false) {
       this.#focussed = this.#root.contains(this.#root.ownerDocument.activeElement);
     }
     // Focus and blur do not bubble. Focusin and focusout reach the root.
@@ -2490,7 +2507,7 @@ export class Slick {
     this.#baseOptions = mergeOptions(this.#baseOptions, { autoplay: true });
     this.#computeOptions();
     this.#manuallyPaused = false;
-    if (!this.#options.pauseOnOutOfView) {
+    if (this.#options.pauseOnOutOfView === false) {
       this.#focussed = false;
       this.#pageHidden = false;
       this.#listHovered = false;
@@ -2564,7 +2581,7 @@ export class Slick {
   #rebuild(initializing?: boolean, align = false): void {
     const doc = this.#root.ownerDocument;
     const focused = doc.activeElement;
-    const restoreFocus = this.#options.pauseOnOutOfView && this.#options.pauseOnFocus &&
+    const restoreFocus = this.#options.pauseOnOutOfView !== false && this.#options.pauseOnFocus &&
       focused instanceof HTMLElement && this.#root.contains(focused);
     this.#teardown(true);
     this.#rootNodes = Array.from(this.#root.childNodes);
@@ -3267,7 +3284,7 @@ export class Slick {
     this.#suppressClick = false;
     if (!event.isPrimary || event.button !== 0 || !this.#options.swipe ||
         (event.pointerType === "mouse" ? !this.#options.draggable : !this.#options.touchMove) ||
-        this.#slideCount <= this.#options.slidesToShow ||
+        !this.scrollable ||
         !(event.target instanceof Element)) return;
 
     const dimension = this.#options.verticalSwiping ? this.#listHeight : this.#listWidth;

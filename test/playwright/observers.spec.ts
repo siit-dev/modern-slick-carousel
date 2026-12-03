@@ -182,16 +182,27 @@ test("destroy cancels a queued resize and disconnects both observers", async ({ 
   expect(await page.evaluate((id) => window.__slicks.get(id)!.instance.destroyed, id)).toBe(true);
 });
 
-function scrollCarousel(page: Page, visible: boolean) {
+function scrollCarousel(page: Page, visible: boolean | number) {
   // Observe real scroll visibility while autoplay timers use the virtual clock.
   return page.locator(root).evaluate((element, visible) => new Promise<void>((resolve) => {
+    const tolerance = 0.02;
     const observer = new IntersectionObserver(([entry]) => {
-      if (entry.isIntersecting !== visible) return;
+      const reached = typeof visible === "number"
+        ? Math.abs(entry.intersectionRatio - visible) <= tolerance
+        : entry.isIntersecting === visible;
+      if (!reached) return;
       observer.disconnect();
       resolve();
-    });
+    }, { threshold: typeof visible === "number"
+      ? [Math.max(0, visible - tolerance), Math.min(1, visible + tolerance)]
+      : 0 });
     observer.observe(element);
-    scrollTo(0, visible ? 0 : innerHeight * 2);
+    if (typeof visible === "number") {
+      const { top, height } = element.getBoundingClientRect();
+      scrollTo(0, scrollY + top + height * (1 - visible));
+    } else {
+      scrollTo(0, visible ? 0 : innerHeight * 2);
+    }
   }), visible);
 }
 
@@ -214,6 +225,48 @@ test.describe("pauseOnOutOfView", () => {
     await tick(page);
     expect(await current(page, id)).toBe(1);
     await scrollCarousel(page, true);
+    await tick(page);
+    expect(await current(page, id)).toBe(2);
+  });
+
+  test("autoplay follows the visible fraction and updates after setOption", async ({ page }) => {
+    const id = await mount(page, root, { ...autoplay, arrows: false, pauseOnOutOfView: 0.5 });
+    await scrollCarousel(page, 0.3);
+    await tick(page);
+    expect(await current(page, id)).toBe(0);
+    await scrollCarousel(page, 0.7);
+    await tick(page);
+    expect(await current(page, id)).toBe(1);
+    await scrollCarousel(page, 0.3);
+    await tick(page);
+    expect(await current(page, id)).toBe(1);
+
+    await setOption(page, id, "pauseOnOutOfView", 0.8, false);
+    await scrollCarousel(page, 0.7);
+    await tick(page);
+    expect(await current(page, id)).toBe(1);
+    await setOption(page, id, "pauseOnOutOfView", 0.7, false);
+    await scrollCarousel(page, 0.7);
+    await tick(page);
+    expect(await current(page, id)).toBe(2);
+  });
+
+  test("numeric thresholds are clamped and zero still pauses offscreen", async ({ page }) => {
+    const id = await mount(page, root, { ...autoplay, pauseOnOutOfView: 2 });
+    expect(await getOption(page, id, "pauseOnOutOfView")).toBe(1);
+    await scrollCarousel(page, 0.7);
+    await tick(page);
+    expect(await current(page, id)).toBe(0);
+    await scrollCarousel(page, 1);
+    await tick(page);
+    expect(await current(page, id)).toBe(1);
+
+    await setOption(page, id, "pauseOnOutOfView", -1, false);
+    expect(await getOption(page, id, "pauseOnOutOfView")).toBe(0);
+    await scrollCarousel(page, false);
+    await tick(page);
+    expect(await current(page, id)).toBe(1);
+    await scrollCarousel(page, 0.3);
     await tick(page);
     expect(await current(page, id)).toBe(2);
   });

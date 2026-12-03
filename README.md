@@ -176,7 +176,7 @@ passing `on` or `signal` to `setOption()` throws a `TypeError`. Supply them at c
 | `autoplaySpeed` | `3000` | Autoplay interval in milliseconds. |
 | `pauseOnHover`, `pauseOnFocus` | `true` | Pause autoplay on hover or focus. |
 | `pauseOnDotsHover` | `false` | Pause autoplay while hovering pagination. |
-| `pauseOnOutOfView` | `false` | Pause autoplay when the root leaves the viewport or the document is hidden. |
+| `pauseOnOutOfView` | `false` | Accepts a boolean or a minimum visible fraction from `0` to `1`. When enabled, pauses autoplay below that fraction, offscreen, or while the document is hidden. |
 | `draggable` | `true` | Enable mouse dragging. |
 | `swipe` | `true` | Enable mouse, touch and pen swipe gestures. |
 | `swipeToSlide` | `false` | Select the destination using the swipe distance. |
@@ -205,10 +205,12 @@ linked carousel and clamps it to the new carousel's range. An explicit
 breakpoint takes precedence. Carousels can initialize in either order because
 targets are also resolved when navigation occurs.
 
-With `pauseOnOutOfView: true`, an intersecting root on a visible page can
-autoplay when manual pause, hover, focus and swipe leave it free to advance.
-Returning to view preserves the other pause conditions. Page visibility
-still applies if the browser lacks `IntersectionObserver`.
+With `pauseOnOutOfView: 0.5`, at least half the root must be visible for
+autoplay. Numeric values are clamped to `[0, 1]`. Both `true` and `0`
+allow autoplay as soon as the root intersects the viewport. Changing the
+effective setting with `setOption()` rebuilds the carousel and updates its
+observer. Returning to view preserves manual, hover, focus and swipe pauses.
+Page visibility still applies if the browser lacks `IntersectionObserver`.
 
 Markup options and slide insertion strings must be trusted HTML. Prefer native
 elements for dynamically generated controls.
@@ -294,7 +296,13 @@ Native lazy-load events include the image element.
 | `currentSlide` | Current slide index. |
 | `animating` | Whether a slide transition is active. |
 | `paused` | Read-only. `true` after a manual `pause()` or when effective `autoplay` is `false`. Hover (including dot hover), focus, swipe and `pauseOnOutOfView` leave it unchanged. |
+| `scrollable` | Read-only. `true` when the current build has more navigable slides than fit. `false` when all slides fit or the instance is destroyed. |
 | `destroyed` | Whether the instance has been destroyed. |
+
+Use `scrollable` to style carousels that fit or toggle custom controls.
+In a `slick:setPosition` listener, compare it with the previous value for
+that instance and update only when it changes. The getter uses the current
+slide count and effective `slidesToShow` without measuring the DOM.
 
 Every action from `next()` through `refresh()` returns the instance. Calls on
 a destroyed instance and invalid inputs such as an out-of-range removal index
@@ -443,11 +451,14 @@ unsubscribe();
 ```
 
 Use DOM listeners when you want bubbling, such as delegation across several
-carousels. Register before construction to catch synchronous setup events.
-With an HTML root, TypeScript infers the event from its prefixed name.
+carousels. Register before construction to catch synchronous setup events,
+including on carousels initialized later. TypeScript infers the event from
+its prefixed name on HTML elements, `document` and `window`.
 
 ```ts
 root.addEventListener("slick:afterChange", (e) => e.detail.currentSlide);
+document.addEventListener("slick:init", (e) => e.detail.slick);
+window.addEventListener("slick:init", (e) => e.detail.slick);
 ```
 
 ## Migrating from slick-carousel

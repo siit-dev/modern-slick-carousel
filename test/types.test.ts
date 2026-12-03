@@ -27,6 +27,12 @@ type CurrentSlide = Assert<Equal<typeof slick.currentSlide, number>>;
 type Animating = Assert<Equal<typeof slick.animating, boolean>>;
 type Paused = Assert<Equal<typeof slick.paused, boolean>>;
 type Destroyed = Assert<Equal<typeof slick.destroyed, boolean>>;
+type Scrollable = Assert<Equal<typeof slick.scrollable, boolean>>;
+// @ts-expect-error scrollable is read-only
+slick.scrollable = true;
+slick.setOption("pauseOnOutOfView", 0.5);
+const pauseOnOutOfView = slick.getOption("pauseOnOutOfView");
+type PauseOnOutOfView = Assert<Equal<typeof pauseOnOutOfView, boolean | number>>;
 const coreInstance = Slick.getInstance(root);
 const selectorInstance = Slick.getInstance(".carousel");
 const jqueryInstance = JQuerySlick.getInstance(root);
@@ -82,6 +88,14 @@ root.addEventListener("slick:afterChange", (event) => {
   type Event = Assert<Equal<typeof event, SlickEvent<"afterChange">>>;
   type Detail = Assert<Equal<typeof event.detail, SlickEventMap["afterChange"]>>;
   type Index = Assert<Equal<typeof event.detail.currentSlide, number>>;
+});
+document.addEventListener("slick:init", (e) => {
+  const instance = e.detail.slick;
+  type Instance = Assert<Equal<typeof instance, Slick>>;
+});
+window.addEventListener("slick:init", (e) => {
+  const instance = e.detail.slick;
+  type Instance = Assert<Equal<typeof instance, Slick>>;
 });
 type DOMEvents = Assert<Equal<
   { [K in keyof SlickEventMap]: HTMLElementEventMap[`slick:${K}`] },

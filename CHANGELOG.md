@@ -55,10 +55,12 @@ This project follows [Semantic Versioning](https://semver.org/).
 - `Slick.init()` initializes one root or a snapshot of matching roots.
   `Slick.getOrCreateInstance()` reuses instances of the same class.
   `Slick.getInstance()` also accepts selectors.
-- Typed `slick:*` HTML element listeners are available from the core entry,
-  along with the `SlickEvent<K>` type.
+- Typed `slick:*` listeners are available on HTML elements, `document` and
+  `window` from the core entry, along with the `SlickEvent<K>` type.
 - The read-only `paused` getter reports a manual pause or disabled effective
   autoplay. Hover, focus, swipe and `pauseOnOutOfView` leave it unchanged.
+- The read-only `scrollable` getter reports whether the current build has
+  more navigable slides than fit. It returns `false` after destroy.
 - Pass `on` to subscribe during setup and `signal` to destroy the carousel on
   abort. Instance subscriptions also support `once` and an abort signal.
 - `goTo(element)` selects the exact index of the closest managed slide,
@@ -71,8 +73,10 @@ This project follows [Semantic Versioning](https://semver.org/).
   `"slider"` and `"min"` breakpoints. Set the option to `false` for window-only
   handling.
 - `pauseOnOutOfView` defaults to `false`. When enabled, an offscreen root or
-  hidden page independently blocks autoplay. Returning to view preserves
-  manual, hover, focus and swipe pauses.
+  hidden page independently blocks autoplay. A numeric threshold clamps to
+  `[0, 1]` and blocks autoplay below that visible fraction. `true` and `0`
+  use any intersection. Updating the effective setting replaces its observer.
+  Returning to view preserves manual, hover, focus and swipe pauses.
 
 ### Fixes
 
