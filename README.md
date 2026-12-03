@@ -112,8 +112,9 @@ and responsive settings, and `getOption()` returns `undefined` for both.
   container size independently of the window.
 - Call `destroy()` before discarding or replacing the carousel.
 - A responsive setting of `"unslick"` destroys the instance, as in Slick 1.8.1.
-  Recreate it explicitly when the viewport qualifies again. Do not reuse a
-  destroyed instance; create a new one.
+  Do not reuse a destroyed instance; create a new one. Set `reslick: true` to
+  suspend it instead and build it again when the breakpoint no longer matches
+  (see [Reversible unslick](#reversible-unslick)).
 - Use native component lifecycle callbacks (for example, a custom element's
   `connectedCallback` and `disconnectedCallback`) to manage the instance and
   application-owned listeners.
@@ -121,6 +122,64 @@ and responsive settings, and `getOption()` returns `undefined` for both.
   currently managed original slide elements (excluding loop clones). Do not
   mutate the internal `$slider`, `$slides`, `$list`, `$slideTrack` or other
   legacy collection fields.
+
+### Reversible unslick
+
+With `reslick: true`, an `"unslick"` breakpoint suspends the carousel instead of
+destroying it. The instance stays registered, keeps its subscriptions and keeps
+watching its breakpoints. Leaving the breakpoint builds it again at the slide it
+showed before.
+
+```js
+Slick.init(".product-grid", {
+  slidesToShow: 4,
+  reslick: true,
+  responsive: [{ breakpoint: 768, settings: "unslick" }],
+});
+```
+
+| | Active | Suspended | Destroyed |
+| --- | --- | --- | --- |
+| DOM | Built | Restored, as after `destroy()` | Restored |
+| `Slick.getInstance(root)` | The instance | The same instance | `undefined` |
+| `destroyed` / `suspended` | `false` / `false` | `false` / `true` | `true` / `false` |
+| `on` handlers and `slick.on()` subscriptions | Kept | Kept | Removed after `destroy` |
+| Build listeners, autoplay timer, `pauseOnOutOfView` observer | Live | Released | Released |
+| Breakpoint watching: window resize and orientation, and the root's size for `respondTo: "slider"` or `"min"` | Live | Kept | Released |
+| Aborting `signal` | Destroys | Destroys | No effect |
+
+- Entering an `"unslick"` breakpoint fires `unslick` with the breakpoint, and no
+  `destroy`.
+- Leaving it builds the carousel with the new breakpoint's options, restores the
+  remembered slide (clamped to the new range), then fires `reInit` and
+  `breakpoint`.
+- If the first matching breakpoint is `"unslick"`, the instance starts
+  suspended: the DOM is untouched and no event fires. Check `suspended` for the
+  initial state. The first build fires `init`; later builds fire `reInit`.
+- While suspended:
+  - `next()`, `prev()`, `goTo()`, `addSlide()`, `removeSlide()`,
+    `filterSlides()`, `unfilterSlides()`, `setPosition()` and `refresh()` do
+    nothing and return the instance. Change the root's children directly; the
+    next build uses them, with any filter applied again.
+  - `play()` and `pause()` set the autoplay state for the next build. No timer runs.
+  - `setOption()` stores the change. If the active breakpoint no longer resolves
+    to `"unslick"`, it builds the carousel immediately.
+  - `getOption()` returns the base options.
+  - `currentSlide` is the slide the carousel resumes at, moved if needed to a
+    slide the new `slidesToScroll` can reach. A linked `asNavFor` carousel
+    keeps it in step. A carousel that was never built starts like a new one:
+    at `initialSlide`, or at its linked carousel's slide when `initialSlide`
+    isn't set.
+  - `slides` and `slideCount` describe the root's slide elements, before any
+    filter. `scrollable` is `false`.
+- `destroy()` is final in every state. From the suspended state it leaves the
+  DOM as it is and fires `destroy`.
+- `reslick` belongs to the instance and is ignored inside `responsive` settings.
+  Set it in the creation options, in `data-slick` or with `setOption()`. Slick
+  reads it whenever an `"unslick"` breakpoint is entered.
+- With `respondTo: "slider"` or `"min"`, the root's size right after Slick builds
+  or suspends counts as already measured. A root whose width depends on its
+  content therefore can't keep switching between the two states.
 
 ## Options
 
@@ -141,7 +200,7 @@ that breakpoint. Setting `responsive` replaces the entire breakpoint list.
 The live options are `autoplay`, `autoplaySpeed`, `speed`,
 `cssEase`, `easing`, `pauseOnHover`, `pauseOnFocus`, `pauseOnDotsHover`, `swipe`,
 `draggable`, `touchMove`, `touchThreshold`, `edgeFriction`, `waitForAnimate`,
-`focusOnChange`, `focusOnSelect`, `respectReducedMotion` and `zIndex`.
+`focusOnChange`, `focusOnSelect`, `respectReducedMotion`, `zIndex` and `reslick`.
 Changing effective `autoplay` enables or disables automatic navigation.
 A manual `pause()` remains in effect until `play()`. Any other option rebuilds the
 carousel. A single object call causes at most one rebuild. On a live instance,
@@ -164,6 +223,7 @@ passing `on` or `signal` to `setOption()` throws a `TypeError`. Supply them at c
 | `slidesPerRow` | `1` | Slides per row in grid mode. |
 | `slide` | `""` | Selector restricting which direct children become slides. |
 | `responsive` | `null` | Array of breakpoint/settings pairs; settings may be partial options or `"unslick"`. |
+| `reslick` | `false` | Suspend at an `"unslick"` breakpoint instead of destroying, and build again when it no longer matches. See [Reversible unslick](#reversible-unslick). |
 | `mobileFirst` | `false` | Apply breakpoints above the threshold instead of below it. |
 | `respondTo` | `"window"` | Breakpoint width source. With resize observation, `"slider"` and `"min"` also respond to container-only width changes. |
 | `observeResize` | `true` | Observe root content-width changes, including when a hidden root becomes visible. |
@@ -297,12 +357,13 @@ Native lazy-load events include the image element.
 | `getOriginalSlide(slide)` | Resolve a loop clone to its original slide. |
 | `on(name, handler, options?)`, `off(name?, handler?)` | Subscribe to or remove instance event subscriptions. |
 | `element` | Root DOM element. |
-| `slides` | Read-only snapshot of original managed slides. |
+| `slides` | Read-only snapshot of original managed slides. While suspended, the root's slide elements. |
 | `slideCount` | Count of currently managed original slides. |
-| `currentSlide` | Current slide index. |
+| `currentSlide` | Current slide index. While suspended, the slide the carousel resumes at. |
 | `animating` | Whether a slide transition is active. |
 | `paused` | Read-only. `true` after a manual `pause()` or when effective `autoplay` is `false`. Hover (including dot hover), focus, swipe and `pauseOnOutOfView` leave it unchanged. |
-| `scrollable` | Read-only. `true` when the current build has more navigable slides than fit. `false` when all slides fit or the instance is destroyed. |
+| `scrollable` | Read-only. `true` when the current build has more navigable slides than fit. `false` when all slides fit, or the instance is suspended or destroyed. |
+| `suspended` | Read-only. `true` while a `reslick` carousel is unbuilt inside an `"unslick"` breakpoint. |
 | `destroyed` | Whether the instance has been destroyed. |
 
 Use `scrollable` to style carousels that fit or toggle custom controls.

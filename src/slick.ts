@@ -57,6 +57,12 @@ export interface SlickOptions {
   pauseOnDotsHover: boolean;
   pauseOnOutOfView: boolean | number;
   respectReducedMotion: boolean;
+  /**
+   * Make a responsive `"unslick"` reversible: entering it suspends the carousel (the DOM is
+   * restored, the instance stays registered) and leaving it builds the carousel again.
+   * Ignored inside `responsive[].settings`.
+   */
+  reslick: boolean;
   respondTo: "window" | "slider" | "min";
   responsive: SlickResponsiveBlock[] | null;
   rows: number;
@@ -160,7 +166,11 @@ const liveOptions = new Set<string>([
   "pauseOnHover", "pauseOnFocus", "pauseOnDotsHover", "swipe", "draggable",
   "touchMove", "touchThreshold", "edgeFriction", "waitForAnimate",
   "focusOnChange", "focusOnSelect", "respectReducedMotion", "zIndex",
+  // Read when an "unslick" breakpoint is entered.
+  "reslick",
 ]);
+// Instance-level settings that a breakpoint can't override.
+const RESPONSIVE_LIFECYCLE_OPTIONS = ["on", "signal", "reslick"] as const;
 // The optional bridge shares this dispatch point so it also sees events on
 // detached roots and roots constructed through the core entry.
 export const slickEventRelays = new Set<{
@@ -209,11 +219,10 @@ function stripResponsiveLifecycleOptions(blocks: SlickResponsiveBlock[]): SlickR
   for (const [index, block] of blocks.entries()) {
     const settings = block?.settings;
     if (!settings || typeof settings !== "object" ||
-      (!hasOwnProperty.call(settings, "on") && !hasOwnProperty.call(settings, "signal"))) continue;
+      !RESPONSIVE_LIFECYCLE_OPTIONS.some((key) => hasOwnProperty.call(settings, key))) continue;
     // Drop lifecycle settings without reading accessors in inactive overrides.
     const descriptors = Object.getOwnPropertyDescriptors(settings);
-    delete descriptors.on;
-    delete descriptors.signal;
+    for (const key of RESPONSIVE_LIFECYCLE_OPTIONS) delete descriptors[key];
     if (cleanBlocks === blocks) cleanBlocks = blocks.slice();
     cleanBlocks[index] = { ...block, settings: Object.defineProperties({}, descriptors) };
   }
@@ -552,6 +561,7 @@ export class Slick {
     pauseOnDotsHover: false,
     pauseOnOutOfView: false,
     respectReducedMotion: true,
+    reslick: false,
     respondTo: "window",
     responsive: null,
     rows: 1,
@@ -598,6 +608,10 @@ export class Slick {
   #setupActions: (() => void)[] | null = null;
   #constructing = true;
   #destroyRequested = false;
+  // With reslick, an "unslick" breakpoint requests this instead of a destroy.
+  #suspendRequested = false;
+  #suspended = false;
+  #initDispatched = false;
   #transformType: "transform" | null = null;
   #transitionType: "transition" | null = null;
   #windowWidth = 0;
@@ -678,17 +692,35 @@ export class Slick {
   /** The root element passed to the constructor. */
   get element(): Element { return this.#root; }
 
-  /** Snapshot of the current original slides, excluding loop clones. */
-  get slides(): readonly HTMLElement[] { return this.#slides.slice(); }
+  /**
+   * Snapshot of the current original slides, excluding loop clones. While suspended, the
+   * root's own slide elements, before any filter.
+   */
+  get slides(): readonly HTMLElement[] {
+    return this.#suspended ? this.#unbuiltSlides() : this.#slides.slice();
+  }
 
-  get slideCount(): number { return this.#slideCount; }
+  get slideCount(): number {
+    return this.#suspended ? this.#unbuiltSlides().length : this.#slideCount;
+  }
+  /** The current slide; while suspended, the slide the carousel resumes at. */
   get currentSlide(): number { return this.#currentSlide; }
   get animating(): boolean { return this.#animating; }
   /** Whether autoplay is manually paused or disabled by the effective option. */
   get paused(): boolean { return this.#manuallyPaused || !this.#options.autoplay; }
   get destroyed(): boolean { return this.#destroyed; }
+  /** Whether a `reslick` carousel is unbuilt because the active breakpoint is `"unslick"`. */
+  get suspended(): boolean { return this.#suspended; }
   /** Whether the current build has more navigable slides than fit. */
-  get scrollable(): boolean { return !this.#destroyed && this.#slideCount > this.#options.slidesToShow; }
+  get scrollable(): boolean {
+    return !this.#destroyed && !this.#suspended && this.#slideCount > this.#options.slidesToShow;
+  }
+
+  // Without a build, the root's own children are the slides the next build will manage.
+  #unbuiltSlides(): HTMLElement[] {
+    const selector = this.#options.rows > 0 ? "" : this.#options.slide;
+    return directChildrenMatching(this.#root, selector + ":not(.slick-cloned)");
+  }
 
   #slideAt(index: number): HTMLElement | undefined {
     return this.#slides[index < 0 ? this.#slides.length + index : index];
@@ -954,6 +986,15 @@ export class Slick {
         for (const name of Object.keys(on) as SlickEventName[]) subscribe(name);
       }
       this.#registerBreakpoints();
+      if (this.#baseOptions.reslick) {
+        const target = this.#targetBreakpoint();
+        if (target !== undefined && this.#isUnslick(target)) {
+          // Start suspended: no DOM changes and no init until a breakpoint builds it.
+          this.#activeBreakpoint = target;
+          this.#enterSuspension();
+          return;
+        }
+      }
       this.#init(true);
     }, true);
   }
@@ -967,7 +1008,13 @@ export class Slick {
     this.#setupActions = actions;
     try {
       build();
-      if (creation && !this.#destroyRequested) fireEvent(this.#root, "init", { slick: this });
+      if (creation && !this.#destroyRequested && !this.#suspended) {
+        this.#initDispatched = true;
+        fireEvent(this.#root, "init", { slick: this });
+      }
+      // Suspend while still in setup: callbacks during the teardown (clone cleanups) defer
+      // their calls, which then run against the suspended instance.
+      if (this.#destroyRequested && this.#suspendRequested) this.#suspend();
       this.#setupActions = null;
       if (this.#destroyRequested) {
         this.#teardown(false);
@@ -987,8 +1034,13 @@ export class Slick {
     }
   }
 
+  /** Whether the instance is destroyed or about to be. A pending suspension doesn't count. */
+  #ending(): boolean {
+    return this.#destroyed || (this.#destroyRequested && !this.#suspendRequested);
+  }
+
   #deferMutation(action: () => void): boolean {
-    if (this.#destroyed || this.#destroyRequested) return true;
+    if (this.#ending()) return true;
     if (!this.#setupActions) return false;
     this.#setupActions.push(action);
     return true;
@@ -1079,11 +1131,11 @@ export class Slick {
   }
 
   addSlide(content: SlickDomContent, index?: number | boolean, addBefore?: boolean): this {
-    if (this.#destroyed || this.#destroyRequested) return this;
+    if (this.#ending()) return this;
     if (typeof content === "string" && !isHtml(content)) {
       throw new TypeError("addSlide expects HTML markup or nodes");
     }
-    if (this.#deferMutation(() => this.addSlide(content, index, addBefore))) return this;
+    if (this.#deferMutation(() => this.addSlide(content, index, addBefore)) || this.#suspended) return this;
     if (typeof index === "boolean") {
       addBefore = index;
       index = undefined;
@@ -1232,6 +1284,12 @@ export class Slick {
 
   #syncNavigation(index: number, autoplay: boolean): void {
     if (this.#deferMutation(() => this.#syncNavigation(index, autoplay))) return;
+    if (this.#suspended) {
+      // Follow the partner, so the carousel resumes at its slide. A first build aligns
+      // with the partner on its own, as a new carousel does.
+      if (this.#initDispatched) this.#currentSlide = index;
+      return;
+    }
     if (this.#animating && this.#options.waitForAnimate) return;
     this.#slideHandler(index, true, false, autoplay);
     if (!this.#destroyed && this.#slideCount <= this.#options.slidesToShow && index < this.#slideCount) {
@@ -1256,7 +1314,8 @@ export class Slick {
 
   #autoPlay(): void {
     this.#autoPlayClear();
-    if (!this.#destroyed && !this.#manuallyPaused && this.#options.autoplay && this.#slideCount > this.#options.slidesToShow) {
+    if (!this.#destroyed && !this.#suspended && !this.#manuallyPaused && this.#options.autoplay &&
+        this.#slideCount > this.#options.slidesToShow) {
       this.#autoPlayTimer = setInterval(
         () => this.#autoPlayIterator(),
         this.#options.autoplaySpeed,
@@ -1410,7 +1469,7 @@ export class Slick {
     }
   }
 
-  #buildOut(rebuilding: boolean, align: boolean): void {
+  #buildOut(rebuilding: boolean, align: boolean, snap = false): void {
     const slider = this.#root;
     const slideSelector = this.#options.slide + ":not(.slick-cloned)";
     this.#allSlides = directChildrenMatching(slider, slideSelector);
@@ -1426,6 +1485,8 @@ export class Slick {
       this.#currentSlide = this.#slideCount <= this.#options.slidesToShow
         ? 0
         : Math.max(0, Math.min(this.#currentSlide, lastIndex));
+      // Resume on a slide the new slidesToScroll can reach, as a breakpoint rebuild does.
+      if (snap) this.#currentSlide = this.#checkNavigable(this.#currentSlide);
     }
     if (align) this.#alignWithNavPartner();
 
@@ -1516,38 +1577,125 @@ export class Slick {
 
   #checkResponsive(initial = false): boolean {
     let breakpoint: number | null | undefined;
+    let suspending = false;
     this.#runSetup(() => {
+      if (this.#suspended) {
+        if (this.#resumeIfNeeded()) breakpoint = this.#activeBreakpoint;
+        return;
+      }
       if (!this.#updateBreakpoint(initial)) return;
       breakpoint = this.#activeBreakpoint;
+      suspending = this.#suspendRequested;
       if (!this.#destroyRequested) this.#rebuild(initial, initial);
     });
-    if (!initial && breakpoint !== undefined) fireEvent(this.#root, "breakpoint", { slick: this, breakpoint });
+    // A suspension reports its breakpoint in the unslick event. A call deferred during the
+    // change may have moved to another breakpoint and reported that one already.
+    if (!initial && breakpoint !== undefined && !suspending && breakpoint === this.#activeBreakpoint) {
+      fireEvent(this.#root, "breakpoint", { slick: this, breakpoint });
+    }
     return breakpoint !== undefined;
   }
 
-  #updateBreakpoint(initial = false): boolean {
+  /** The breakpoint for the current size, or `undefined` while a measured root is hidden. */
+  #targetBreakpoint(): number | null | undefined {
     const windowWidth = window.innerWidth;
     const respondTo = this.#baseOptions.respondTo;
     const sliderWidth = respondTo === "window" ? windowWidth
       : typeof ResizeObserver === "undefined" ? getContentWidth(this.#root) : this.#rootWidth();
-    if (respondTo !== "window" && sliderWidth === 0 && typeof ResizeObserver !== "undefined") return false;
+    if (respondTo !== "window" && sliderWidth === 0 && typeof ResizeObserver !== "undefined") return undefined;
     const width = respondTo === "slider" ? sliderWidth
       : respondTo === "min" ? Math.min(windowWidth, sliderWidth) : windowWidth;
     let target: number | null = null;
     for (const breakpoint of this.#breakpoints) {
       if (this.#baseOptions.mobileFirst ? width > breakpoint : width < breakpoint) target = breakpoint;
     }
-    if (target === this.#activeBreakpoint) return false;
+    return target;
+  }
+
+  #isUnslick(breakpoint: number | null): boolean {
+    return breakpoint !== null && this.#breakpointSettings.get(breakpoint) === "unslick";
+  }
+
+  /**
+   * Move to the breakpoint for the current size. `recheck` also handles a new `responsive`
+   * list that turns the active breakpoint into `"unslick"`.
+   */
+  #updateBreakpoint(initial = false, recheck = false): boolean {
+    const target = this.#targetBreakpoint();
+    if (target === undefined) return false;
+    if (target === this.#activeBreakpoint && !(recheck && this.#isUnslick(target))) return false;
 
     this.#activeBreakpoint = target;
-    if (target !== null && this.#breakpointSettings.get(target) === "unslick") {
+    if (this.#isUnslick(target)) {
+      const reslick = this.#baseOptions.reslick;
       fireEvent(this.#root, "unslick", { slick: this, breakpoint: target });
+      // A destroy() from an unslick listener stays final.
+      if (!this.#destroyRequested) this.#suspendRequested = reslick;
       this.#destroyRequested = true;
       return true;
     }
     this.#computeOptions();
     if (initial) this.#currentSlide = this.#options.initialSlide;
     return true;
+  }
+
+  /**
+   * While suspended, build again once the active breakpoint is no longer `"unslick"`.
+   * Returns whether the breakpoint changed and the carousel was built.
+   */
+  #resumeIfNeeded(): boolean {
+    const target = this.#targetBreakpoint();
+    if (target === undefined) return false;
+    const changed = target !== this.#activeBreakpoint;
+    this.#activeBreakpoint = target;
+    // Moving between two "unslick" ranges keeps the carousel suspended.
+    if (this.#isUnslick(target)) return false;
+    this.#computeOptions();
+    if (!this.#initDispatched) this.#currentSlide = this.#options.initialSlide;
+    this.#activate();
+    return changed && !this.#suspended;
+  }
+
+  /** Release the build and restore the DOM, but keep the instance and its breakpoint watching. */
+  #suspend(): void {
+    this.#intersectionObserver?.disconnect();
+    this.#intersectionObserver = null;
+    this.#focussed = false;
+    // Keep the request flags during teardown: clone cleanups must not navigate the old build.
+    this.#teardown(true);
+    this.#resetBuildState();
+    // A destroy() from a callback during the teardown is final.
+    if (!this.#suspendRequested) return;
+    this.#suspendRequested = false;
+    this.#destroyRequested = false;
+    this.#enterSuspension();
+  }
+
+  #enterSuspension(): void {
+    this.#suspended = true;
+    this.#outOfView = false;
+    // Without a build, the base options apply, as for an "unslick" breakpoint.
+    this.#computeOptions();
+    this.#initializeInstanceEvents();
+    this.#observeRootResize();
+    // Our own DOM change can resize the root. Treat that size as seen, so a layout
+    // that depends on the content can't make the carousel rebuild and unslick again.
+    if (typeof ResizeObserver !== "undefined") this.#layoutWidth = this.#rootWidth();
+  }
+
+  /** Build a suspended carousel. The first build fires `init`, later ones `reInit`. */
+  #activate(): void {
+    const first = !this.#initDispatched;
+    this.#suspended = false;
+    // The build decides again whether the root needs observing.
+    this.#resizeObserver?.disconnect();
+    this.#resizeObserver = null;
+    this.#rootNodes = Array.from(this.#root.childNodes);
+    this.#originalRootClass = this.#root.getAttribute("class");
+    this.#init(false, first, !first);
+    if (this.#destroyRequested) return;
+    this.#initDispatched = true;
+    fireEvent(this.#root, first ? "init" : "reInit", { slick: this });
   }
 
   #goToRelative(direction: "next" | "previous"): void {
@@ -1599,6 +1747,8 @@ export class Slick {
       if (this.#deferMutation(() => destroyWithUnslickEvent(this))) return;
       fireEvent(this.#root, "unslick", { slick: this, breakpoint: null });
     }
+    // A manual destroy is final, even during an unslick that would suspend.
+    this.#suspendRequested = false;
     if (this.#setupActions) {
       this.#destroyRequested = true;
       return;
@@ -1628,7 +1778,21 @@ export class Slick {
       this.#intersectionObserver?.disconnect();
       this.#intersectionObserver = null;
     }
+    // A suspended carousel already restored its DOM.
+    if (!this.#suspended) this.#restoreDom(rollback);
 
+    if (!refresh) {
+      const root = this.#root;
+      if (instances.get(root) === this) instances.delete(root);
+      this.#suspended = false;
+      this.#rootNodes = [];
+      this.#filter = null;
+      if (!rollback) fireEvent(root, "destroy", { slick: this });
+      for (const { unsubscribe } of this.#eventSubscriptions) unsubscribe();
+    }
+  }
+
+  #restoreDom(rollback: boolean): void {
     for (const slide of this.#allSlides) this.#restoreSlide(slide, rollback);
     for (const element of this.#suppressedDescendants) this.#restoreDescendantTabIndex(element);
     for (const [slide, style] of this.#rowStyles) setElementAttribute(slide, "style", style);
@@ -1662,15 +1826,6 @@ export class Slick {
       setElementAttribute(this.#root, "class", this.#originalRootClass);
     } else if (this.#originalRootClass?.split(/\s+/).includes("slick-loading")) {
       this.#root.classList.add("slick-loading");
-    }
-
-    if (!refresh) {
-      const root = this.#root;
-      if (instances.get(root) === this) instances.delete(root);
-      this.#rootNodes = [];
-      this.#filter = null;
-      if (!rollback) fireEvent(root, "destroy", { slick: this });
-      for (const { unsubscribe } of this.#eventSubscriptions) unsubscribe();
     }
   }
 
@@ -1734,7 +1889,7 @@ export class Slick {
   }
 
   filterSlides(filter: SlickFilter): this {
-    if (this.#deferMutation(() => this.filterSlides(filter)) || filter == null) return this;
+    if (this.#deferMutation(() => this.filterSlides(filter)) || filter == null || this.#suspended) return this;
     let selection: string | SlickFilterCallback | Set<Element>;
     if (typeof filter === "string") {
       try {
@@ -2041,7 +2196,7 @@ export class Slick {
   }
 
   goTo(target: number | Element, dontAnimate?: boolean): this {
-    if (this.#deferMutation(() => this.goTo(target, dontAnimate))) return this;
+    if (this.#deferMutation(() => this.goTo(target, dontAnimate)) || this.#suspended) return this;
     if (typeof target === "number") {
       if (Number.isFinite(target)) this.#goToIndex(parseInt(String(target), 10), dontAnimate);
       return this;
@@ -2059,10 +2214,10 @@ export class Slick {
     return this;
   }
 
-  #init(creation = false, align = creation): void {
+  #init(creation = false, align = creation, snap = false): void {
     this.#root.classList.add("slick-initialized");
     this.#buildRows();
-    this.#buildOut(!creation, align);
+    this.#buildOut(!creation, align, snap);
     if (this.#destroyRequested) return;
     this.#setProps();
     this.#startLoad();
@@ -2141,6 +2296,8 @@ export class Slick {
 
   #observeRootResize(): void {
     if (!this.#options.observeResize || this.#resizeObserver || typeof ResizeObserver === "undefined") return;
+    // Without a build, only breakpoints measured on the root need its size.
+    if (this.#suspended && this.#baseOptions.respondTo === "window") return;
     this.#resizeObserver = new ResizeObserver(([entry], observer) => {
       if (this.#resizeObserver !== observer) return;
       // Remember a hidden state even when the element is revealed before our frame.
@@ -2490,7 +2647,7 @@ export class Slick {
   }
 
   next(): this {
-    if (this.#deferMutation(() => this.next())) return this;
+    if (this.#deferMutation(() => this.next()) || this.#suspended) return this;
     this.#goToRelative("next");
     return this;
   }
@@ -2564,13 +2721,13 @@ export class Slick {
   }
 
   prev(): this {
-    if (this.#deferMutation(() => this.prev())) return this;
+    if (this.#deferMutation(() => this.prev()) || this.#suspended) return this;
     this.#goToRelative("previous");
     return this;
   }
 
   refresh(): this {
-    if (this.#deferMutation(() => this.refresh())) return this;
+    if (this.#deferMutation(() => this.refresh()) || this.#suspended) return this;
     this.#runSetup(() => {
       this.#updateBreakpoint(true);
       if (!this.#destroyRequested) this.#rebuild();
@@ -2584,6 +2741,22 @@ export class Slick {
     const restoreFocus = this.#options.pauseOnOutOfView !== false && this.#options.pauseOnFocus &&
       focused instanceof HTMLElement && this.#root.contains(focused);
     this.#teardown(true);
+    this.#resetBuildState();
+    if (this.#destroyRequested) return;
+    this.#init(false, align);
+
+    if (!initializing && !this.#destroyRequested) {
+      this.#goToIndex(this.#currentSlide, false);
+    }
+    if (restoreFocus && !this.#destroyRequested && doc.activeElement === doc.body) {
+      const target = this.#root.contains(focused) && !focused.closest('[aria-hidden="true"]')
+        ? focused : undefined;
+      this.#focusSlideOrList(target);
+      this.#focussed = this.#root.contains(doc.activeElement);
+    }
+  }
+
+  #resetBuildState(): void {
     this.#rootNodes = Array.from(this.#root.childNodes);
     this.#direction = 1;
     this.#listWidth = null;
@@ -2597,18 +2770,6 @@ export class Slick {
     this.#swipeLeft = null;
     this.#list = null;
     this.#transformsEnabled = false;
-    if (this.#destroyRequested) return;
-    this.#init(false, align);
-
-    if (!initializing && !this.#destroyRequested) {
-      this.#goToIndex(this.#currentSlide, false);
-    }
-    if (restoreFocus && !this.#destroyRequested && doc.activeElement === doc.body) {
-      const target = this.#root.contains(focused) && !focused.closest('[aria-hidden="true"]')
-        ? focused : undefined;
-      this.#focusSlideOrList(target);
-      this.#focussed = this.#root.contains(doc.activeElement);
-    }
   }
 
   #registerBreakpoints(): void {
@@ -2677,13 +2838,15 @@ export class Slick {
       }
       if (!viewportChanged && (!this.#resizeObserver || width === this.#layoutWidth)) return;
       // A breakpoint rebuild already positions the new track with the new options.
-      if (!this.#checkResponsive()) this.#position();
+      if (this.#checkResponsive()) return;
+      if (!this.#suspended) this.#position();
+      else if (width !== undefined) this.#layoutWidth = width;
     });
   }
 
   removeSlide(index: number | boolean, removeBefore?: boolean, removeAll?: boolean): this {
     if (this.#destroyed) return this;
-    if (this.#deferMutation(() => this.removeSlide(index, removeBefore, removeAll))) return this;
+    if (this.#deferMutation(() => this.removeSlide(index, removeBefore, removeAll)) || this.#suspended) return this;
     if (typeof index === "boolean") {
       removeBefore = index;
       index = removeBefore === true ? 0 : this.#slideCount - 1;
@@ -2848,7 +3011,7 @@ export class Slick {
   setOption<K extends keyof SlickOptions>(option: K, value: SlickOptions[K]): this;
   setOption(options: Partial<Omit<SlickOptions, "on" | "signal">>): this;
   setOption(option: keyof SlickOptions | Partial<SlickOptions>, value?: SlickOptions[keyof SlickOptions]): this {
-    if (this.#destroyed || this.#destroyRequested) return this;
+    if (this.#ending()) return this;
     const source = typeof option === "string" ? { [option]: value } : option;
     if (!source || typeof source !== "object") return this;
     if (hasOwnProperty.call(source, "on") || hasOwnProperty.call(source, "signal")) {
@@ -2871,10 +3034,32 @@ export class Slick {
       return this;
     }
 
+    const breakpointsChanged = patch.responsive !== undefined || patch.mobileFirst !== undefined;
     let breakpointChanged = false;
+    if (this.#suspended) {
+      let breakpoint: number | null = null;
+      // Build now if the new options no longer resolve to "unslick".
+      this.#runSetup(() => {
+        if (breakpointsChanged) this.#registerBreakpoints();
+        this.#computeOptions();
+        breakpointChanged = this.#resumeIfNeeded();
+        breakpoint = this.#activeBreakpoint;
+        // Still suspended: watch the root as the new respondTo and observeResize ask.
+        if (this.#suspended) {
+          this.#resizeObserver?.disconnect();
+          this.#resizeObserver = null;
+          this.#enterSuspension();
+        }
+      });
+      if (breakpointChanged && !this.#suspended && breakpoint === this.#activeBreakpoint) {
+        fireEvent(this.#root, "breakpoint", { slick: this, breakpoint });
+      }
+      return this;
+    }
+
     this.#runSetup(() => {
-      if (patch.responsive !== undefined || patch.mobileFirst !== undefined) this.#registerBreakpoints();
-      breakpointChanged = this.#updateBreakpoint();
+      if (breakpointsChanged) this.#registerBreakpoints();
+      breakpointChanged = this.#updateBreakpoint(false, patch.responsive !== undefined);
       if (this.#destroyRequested) return;
       if (!breakpointChanged) this.#computeOptions();
       this.#rebuild(true);
@@ -2907,13 +3092,13 @@ export class Slick {
   }
 
   setPosition(): this {
-    if (this.#deferMutation(() => this.setPosition())) return this;
+    if (this.#deferMutation(() => this.setPosition()) || this.#suspended) return this;
     this.#position();
     return this;
   }
 
   #position(): void {
-    if (this.#destroyed || this.#destroyRequested) return;
+    if (this.#destroyed || this.#destroyRequested || this.#suspended) return;
     const canObserve = typeof ResizeObserver !== "undefined";
     if (canObserve) {
       this.#layoutWidth = this.#rootWidth();
@@ -3387,7 +3572,7 @@ export class Slick {
   }
 
   unfilterSlides(): this {
-    if (this.#deferMutation(() => this.unfilterSlides()) || this.#filter === null) return this;
+    if (this.#deferMutation(() => this.unfilterSlides()) || this.#filter === null || this.#suspended) return this;
     this.#runSetup(() => {
       this.#filter = null;
       this.#unload();
