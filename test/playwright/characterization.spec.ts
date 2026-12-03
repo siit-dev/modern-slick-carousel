@@ -138,8 +138,7 @@ for (const [mode, options, afterRight, afterLeft] of [
     await page.goto(fixture);
     const id = await mount(page, root, { ...instant, ...options });
     const list = page.locator(listSelector);
-    // The test gives the list a tab stop so the key events reach its handler.
-    await list.evaluate((element) => element.setAttribute("tabindex", "0"));
+    await expect(list).toHaveAttribute("tabindex", "-1");
     await list.focus();
     await expect(list).toBeFocused();
     await page.keyboard.press("ArrowRight");
@@ -172,10 +171,9 @@ test("ARIA describes the selected dot and keeps hidden slide buttons out of tab 
     const dot = dots.nth(index);
     await expect(slide).toHaveAttribute("role", "tabpanel");
     await expect(slide).toHaveAttribute("aria-hidden", String(!active));
-    await expect(slide.locator("button")).toHaveAttribute(
-      "tabindex",
-      active ? "0" : "-1",
-    );
+    const button = slide.locator("button");
+    if (active) expect(await button.getAttribute("tabindex")).toBeNull();
+    else await expect(button).toHaveAttribute("tabindex", "-1");
     await expect(dot).toHaveAttribute(
       "aria-controls",
       (await slide.getAttribute("id"))!,
@@ -196,7 +194,7 @@ test("ARIA describes the selected dot and keeps hidden slide buttons out of tab 
   await expect(dots.nth(1)).toBeFocused();
 });
 
-test("accessibility disabled omits tab roles, relationships and tabindex", async ({
+test("accessibility disabled leaves only the list focus fallback", async ({
   page,
 }) => {
   await page.goto(fixture);
@@ -210,9 +208,10 @@ test("accessibility disabled omits tab roles, relationships and tabindex", async
   const carousel = page.locator(root);
   await expect(
     carousel.locator(
-      "[role], [tabindex], [aria-controls], [aria-describedby], [aria-label], [aria-selected]",
+      "[role], [tabindex]:not(.slick-list), [aria-controls], [aria-describedby], [aria-label], [aria-selected]",
     ),
   ).toHaveCount(0);
+  await expect(carousel.locator(":scope > .slick-list")).toHaveAttribute("tabindex", "-1");
   // Slide visibility is maintained by core even with the tab behavior disabled.
   await expect(
     carousel.locator('.slick-slide[aria-hidden="true"]'),

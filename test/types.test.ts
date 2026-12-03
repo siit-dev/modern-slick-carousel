@@ -11,12 +11,15 @@ declare const root: HTMLElement;
 const settings = {
   rows: 0,
   slidesToShow: 2,
+  respectReducedMotion: false,
   responsive: [{ breakpoint: 768, settings: { slidesToShow: 1 } }],
 } satisfies Partial<SlickOptions>;
 
 const slick = new Slick(root, settings);
 const count = slick.getOption("slidesToShow");
 type Count = Assert<Equal<typeof count, number>>;
+const reducedMotion = slick.getOption("respectReducedMotion");
+type ReducedMotion = Assert<Equal<typeof reducedMotion, boolean>>;
 type Root = Assert<Equal<typeof slick.element, Element>>;
 type Slides = Assert<Equal<typeof slick.slides, readonly HTMLElement[]>>;
 type SlideCount = Assert<Equal<typeof slick.slideCount, number>>;

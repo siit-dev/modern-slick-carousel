@@ -54,6 +54,7 @@ export interface SlickOptions {
   pauseOnHover: boolean;
   pauseOnFocus: boolean;
   pauseOnDotsHover: boolean;
+  respectReducedMotion: boolean;
   respondTo: "window" | "slider" | "min";
   responsive: SlickResponsiveBlock[] | null;
   rows: number;
@@ -105,19 +106,33 @@ export interface SlickEventMap {
   lazyLoadError: [slick: Slick, image: HTMLImageElement, source: string];
   allImagesLoaded: [slick: Slick];
 }
-type PointerEventData = Event & Partial<Pick<MouseEvent, "clientX" | "clientY"> & Pick<TouchEvent, "touches">>;
-type TouchState = Partial<{ startX: number; startY: number; curX: number; curY: number; swipeLength: number; minSwipe: number; fingerCount: number; edgeHit: boolean }>;
+type PointerGesture = {
+  id: number;
+  target: Element;
+  startX: number;
+  startY: number;
+  minSwipe: number;
+  length: number;
+  direction: "left" | "right" | "up" | "down";
+  axis?: "scroll" | "swipe";
+  edgeHit: boolean;
+  trackMoved: boolean;
+  suppressClick: boolean;
+};
 type SlickElement = Element & { slick?: Slick };
-type SlideMotion = { index: number; done: boolean; settled: boolean };
+type SlideMotion = { index: number; autoplay: boolean; done: boolean; settled: boolean };
 type LazyRequest = {
   source: string;
   status: "loading" | "loaded" | "failed";
   notify: () => void;
 };
 
-const ADA_FOCUSABLE_SELECTOR = "a, input, button, select";
+const ADA_FOCUSABLE_SELECTOR =
+  "a[href], area[href], button, input, select, textarea, iframe, audio[controls], video[controls], summary, [tabindex], [contenteditable]";
 const HTML_EXPR = /^(?:\s*(<[\w\W]+>)[^>]*)$/;
 const instances = new WeakMap<Element, Slick>();
+// A descendant can be hidden by both its own carousel and an ancestor carousel.
+const suppressedTabIndexes = new WeakMap<Element, { value: string | null; count: number }>();
 const CONTROL_ATTRIBUTES = [
   "class", "style", "aria-disabled", "aria-hidden", "tabindex",
   "role", "id", "aria-controls", "aria-label", "aria-selected",
@@ -150,11 +165,23 @@ function fireEvent<K extends keyof SlickEventMap>(root: Element, name: K, detail
   root.dispatchEvent(new CustomEvent(name, { bubbles: true, cancelable: true, detail }));
 }
 
+function getElementAttribute(element: Element, name: string): string | null {
+  const suppressed = name === "tabindex" ? suppressedTabIndexes.get(element) : undefined;
+  return suppressed ? suppressed.value : element.getAttribute(name);
+}
+
 function setElementAttribute(
   element: Element,
   name: string,
   value: SlickAttributeValue,
 ): void {
+  if (name === "tabindex") {
+    const suppressed = suppressedTabIndexes.get(element);
+    if (suppressed) {
+      suppressed.value = value === null ? null : String(value);
+      return;
+    }
+  }
   if (value === null) {
     // Reading the attribute synchronizes pending inline style changes before removal.
     if (element.getAttribute(name) !== null) element.removeAttribute(name);
@@ -217,7 +244,7 @@ function removeAttributesFromElements(
 
   for (const element of elements) {
     for (const name of attributeNames) {
-      element.removeAttribute(name);
+      setElementAttribute(element, name, null);
     }
   }
 }
@@ -282,83 +309,47 @@ function getComputedPaddingTop(element: Element | null | undefined): number {
   return parseFloat(getComputedStyle(element).paddingTop || "0") || 0;
 }
 
-function getContentWidth(element: Element | null | undefined): number {
-  if (!(element instanceof HTMLElement)) return 0;
-
-  const cs = element.ownerDocument.defaultView!.getComputedStyle(element);
-  const rect = element.getBoundingClientRect();
-
-  // jQuery's `.width()` always returns the content-box width. A DOMRect from
-  // getBoundingClientRect() is always the *border-box* width (content + padding
-  // + border) regardless of `box-sizing`, so padding + border must be
-  // subtracted unconditionally. Subtracting only for `border-box` (the previous
-  // behaviour) over-reported content-box elements by padding + border — e.g. a
-  // padded `.slick-list` in centerMode — corrupting slideWidth/listWidth.
-  return (
-    rect.width -
-    parseFloat(cs.paddingLeft || "0") -
-    parseFloat(cs.paddingRight || "0") -
-    parseFloat(cs.borderLeftWidth || "0") -
-    parseFloat(cs.borderRightWidth || "0")
-  );
-}
-
-function getOuterWidth(
+function getLayoutSize(
   element: Element | null | undefined,
-  includeMargin = false,
+  axis: "width" | "height",
+  box: "content" | "border" | "margin",
 ): number {
   if (!(element instanceof HTMLElement)) return 0;
 
-  let width = element.getBoundingClientRect().width;
-  if (includeMargin) {
-    const cs = element.ownerDocument.defaultView!.getComputedStyle(element);
-    width +=
-      parseFloat(cs.marginLeft || "0") + parseFloat(cs.marginRight || "0");
+  const style = element.ownerDocument.defaultView!.getComputedStyle(element);
+  const sides = axis === "width" ? ["Left", "Right"] as const : ["Top", "Bottom"] as const;
+  const pixels = (value: string) => parseFloat(value) || 0;
+  let paddingAndBorder = 0;
+  let margin = 0;
+  for (const side of sides) {
+    paddingAndBorder += pixels(style[`padding${side}`]) + pixels(style[`border${side}Width`]);
+    if (box === "margin") margin += pixels(style[`margin${side}`]);
   }
 
-  return width;
+  const size = parseFloat(style[axis]);
+  const resolvedPixels = style[axis].endsWith("px") && Number.isFinite(size);
+  // Computed pixel sizes preserve fractions without applying transforms.
+  // Inline boxes can still resolve to `auto`; their offsets are border-box sizes.
+  const borderBox = resolvedPixels
+    ? size + (style.boxSizing === "border-box" ? 0 : paddingAndBorder)
+    : axis === "width" ? element.offsetWidth : element.offsetHeight;
+  return Math.max(0, borderBox + (box === "content" ? -paddingAndBorder : margin));
+}
+
+function getContentWidth(element: Element | null | undefined): number {
+  return getLayoutSize(element, "width", "content");
+}
+
+function getOuterWidth(element: Element | null | undefined, includeMargin = false): number {
+  return getLayoutSize(element, "width", includeMargin ? "margin" : "border");
 }
 
 function getContentHeight(element: Element | null | undefined): number {
-  if (!(element instanceof HTMLElement)) return 0;
-
-  const cs = element.ownerDocument.defaultView!.getComputedStyle(element);
-  const rect = element.getBoundingClientRect();
-
-  // See getContentWidth: getBoundingClientRect() is always border-box, so
-  // padding + border are subtracted unconditionally to match jQuery `.height()`.
-  return (
-    rect.height -
-    parseFloat(cs.paddingTop || "0") -
-    parseFloat(cs.paddingBottom || "0") -
-    parseFloat(cs.borderTopWidth || "0") -
-    parseFloat(cs.borderBottomWidth || "0")
-  );
+  return getLayoutSize(element, "height", "content");
 }
 
-function getOuterHeight(
-  element: Element | null | undefined,
-  includeMargin = false,
-): number {
-  if (!(element instanceof HTMLElement)) return 0;
-
-  let height = element.getBoundingClientRect().height;
-  if (includeMargin) {
-    const cs = element.ownerDocument.defaultView!.getComputedStyle(element);
-    height +=
-      parseFloat(cs.marginTop || "0") + parseFloat(cs.marginBottom || "0");
-  }
-
-  return height;
-}
-
-function getPointerCoordinates(event: PointerEventData): { x: number; y: number } {
-  const touch = event.touches?.[0];
-
-  return {
-    x: touch ? touch.pageX : (event.clientX ?? Number.NaN),
-    y: touch ? touch.pageY : (event.clientY ?? Number.NaN),
-  };
+function getOuterHeight(element: Element | null | undefined, includeMargin = false): number {
+  return getLayoutSize(element, "height", includeMargin ? "margin" : "border");
 }
 
 function closestMatchingElement(
@@ -378,6 +369,15 @@ function closestMatchingElement(
 
 function closestSlickSlide(target: EventTarget | null): HTMLElement | null {
   return closestMatchingElement(target, ".slick-slide");
+}
+
+function owningCarousel(target: EventTarget | null): Slick | undefined {
+  let element = target instanceof Element ? target : target instanceof Node ? target.parentElement : null;
+  while (element) {
+    const instance = instances.get(element);
+    if (instance) return instance;
+    element = element.parentElement;
+  }
 }
 
 function directTrackSlides(track: HTMLElement | null, selector?: string): HTMLElement[] {
@@ -452,6 +452,7 @@ export class Slick {
     pauseOnHover: true,
     pauseOnFocus: true,
     pauseOnDotsHover: false,
+    respectReducedMotion: true,
     respondTo: "window",
     responsive: null,
     rows: 1,
@@ -483,7 +484,7 @@ export class Slick {
   #interrupted = false;
   #paused = true;
   #positionProp: "left" | "top" | null = null;
-  #shouldClick = true;
+  #suppressClick = false;
   readonly #root: Element;
   #rootNodes: Node[];
   #allSlides: HTMLElement[] = [];
@@ -515,7 +516,7 @@ export class Slick {
   #cloneCleanups = new WeakMap<HTMLElement, () => void>();
   #originalRootClass: string | null = null;
   #slideAttributes = new WeakMap<HTMLElement, (string | null)[]>();
-  #descendantTabIndexes = new WeakMap<Element, string | null>();
+  #suppressedDescendants = new Set<Element>();
   #shortCenterAdaptiveHeight = false;
 
   /** Look up a live carousel of this class on the given root. */
@@ -682,13 +683,17 @@ export class Slick {
   #cancelAnimations(): void {
     for (const timer of this.#pendingTimeouts) clearTimeout(timer);
     this.#pendingTimeouts.clear();
-    for (const frame of this.#pendingFrames) window.cancelAnimationFrame(frame);
-    this.#pendingFrames.clear();
-    this.#elementAnimationQueues.clear();
+    this.#cancelAnimationFrames();
     this.#motions = [];
     this.#motion = null;
     this.#clearMotionTransitions();
     this.#animating = false;
+  }
+
+  #cancelAnimationFrames(): void {
+    for (const frame of this.#pendingFrames) window.cancelAnimationFrame(frame);
+    this.#pendingFrames.clear();
+    this.#elementAnimationQueues.clear();
   }
 
   #previousDirection: string | null = null;
@@ -745,15 +750,12 @@ export class Slick {
   #direction = 1;
   #listWidth: number | null = null;
   #listHeight: number | null = null;
-  #scrolling = false;
   #slideCount = 0;
   #slideWidth = 0;
   #swipeLeft: number | null = null;
-  #swiping = false;
   #unslicked = false;
-  #dragging = false;
   #transformsEnabled = false;
-  #touchObject: TouchState = {};
+  #gesture: PointerGesture | null = null;
 
   #instanceUid: number;
   static #instanceCounter = 0;
@@ -857,34 +859,49 @@ export class Slick {
   #rememberSlideAttributes(slides: HTMLElement[]): void {
     for (const slide of slides) {
       if (!this.#slideAttributes.has(slide)) {
-        this.#slideAttributes.set(slide, SLIDE_ATTRIBUTES.map(name => slide.getAttribute(name)));
+        this.#slideAttributes.set(slide, SLIDE_ATTRIBUTES.map(name => getElementAttribute(slide, name)));
       }
     }
   }
 
-  #setDescendantTabIndex(slides: HTMLElement[], value: string): void {
-    for (const slide of slides) {
-      for (const descendant of slide.querySelectorAll(ADA_FOCUSABLE_SELECTOR)) {
-        if (descendant.closest(".slick-slider") !== this.element) continue;
-        if (!slide.classList.contains("slick-cloned") && !this.#descendantTabIndexes.has(descendant)) {
-          this.#descendantTabIndexes.set(descendant, descendant.getAttribute("tabindex"));
+  #updateDescendantTabOrder(): void {
+    const hidden = new Set<Element>();
+    if (this.#options.accessibility) {
+      const slides = directTrackSlides(this.#slideTrack, '.slick-slide[aria-hidden="true"], .slick-cloned');
+      for (const slide of slides) {
+        for (const descendant of slide.querySelectorAll(ADA_FOCUSABLE_SELECTOR)) {
+          if (hidden.has(descendant)) continue;
+          hidden.add(descendant);
+          if (!this.#suppressedDescendants.has(descendant)) {
+            const suppressed = suppressedTabIndexes.get(descendant);
+            if (suppressed) suppressed.count++;
+            else suppressedTabIndexes.set(descendant, { value: descendant.getAttribute("tabindex"), count: 1 });
+          }
+          if (descendant.getAttribute("tabindex") !== "-1") descendant.setAttribute("tabindex", "-1");
         }
-        descendant.setAttribute("tabindex", value);
       }
+    }
+    for (const descendant of this.#suppressedDescendants) {
+      if (!hidden.has(descendant)) this.#restoreDescendantTabIndex(descendant);
+    }
+    this.#suppressedDescendants = hidden;
+  }
+
+  #restoreDescendantTabIndex(element: Element): void {
+    if (!this.#suppressedDescendants.delete(element)) return;
+    const suppressed = suppressedTabIndexes.get(element)!;
+    if (--suppressed.count === 0) {
+      suppressedTabIndexes.delete(element);
+      setElementAttribute(element, "tabindex", suppressed.value);
     }
   }
 
-  #activateADA(): void {
-    const slideTrack = this.#slideTrack;
-    if (!slideTrack) return;
-
-    const activeSlides = directTrackSlides(this.#slideTrack, ".slick-active");
-
-    setAttributesOnElements(activeSlides, {
-      "aria-hidden": "false",
-      tabindex: "0",
-    });
-    this.#setDescendantTabIndex(activeSlides, "0");
+  #updateAncestorTabOrder(): void {
+    // Rebuilding a nested carousel can introduce tab stops in a hidden ancestor slide.
+    for (let ancestor = this.#root.parentElement; ancestor; ancestor = ancestor.parentElement) {
+      const instance = instances.get(ancestor);
+      if (instance && instance.#options.accessibility) instance.#updateDescendantTabOrder();
+    }
   }
 
   addSlide(markup: SlickDomContent, index?: number | boolean, addBefore?: boolean): boolean | void {
@@ -1009,17 +1026,17 @@ export class Slick {
     return target ? resolveElements(target).filter((element) => element !== this.#root) : [];
   }
 
-  #asNavFor(index: number): void {
+  #asNavFor(index: number, autoplay: boolean): void {
     for (const element of this.#getNavTarget()) {
       const target = (element as SlickElement).slick;
-      if (target) target.#syncNavigation(index);
+      if (target) target.#syncNavigation(index, autoplay);
     }
   }
 
-  #syncNavigation(index: number): void {
-    if (this.#deferMutation(() => this.#syncNavigation(index))) return;
+  #syncNavigation(index: number, autoplay: boolean): void {
+    if (this.#deferMutation(() => this.#syncNavigation(index, autoplay))) return;
     if (this.#animating && this.#options.waitForAnimate) return;
-    this.#slideHandler(index, true);
+    this.#slideHandler(index, true, false, autoplay);
     if (!this.#unslicked && this.#slideCount <= this.#options.slidesToShow && index < this.#slideCount) {
       this.#setSlideClasses(index);
     }
@@ -1057,7 +1074,7 @@ export class Slick {
 
   #autoPlayIterator(): void {
     let slideTo = this.#currentSlide + this.#options.slidesToScroll;
-    if (!this.#paused && !this.#interrupted && !this.#focussed) {
+    if (!this.#paused && !this.#interrupted && !this.#focussed && !this.#gesture) {
       if (this.#options.infinite === false) {
         if (
           this.#direction === 1 &&
@@ -1069,7 +1086,7 @@ export class Slick {
           if (this.#currentSlide - 1 === 0) this.#direction = 1;
         }
       }
-      this.#slideHandler(slideTo);
+      this.#slideHandler(slideTo, false, false, true);
     }
   }
 
@@ -1129,7 +1146,7 @@ export class Slick {
 
   #rememberControl(element: Element): void {
     if (!this.#controlAttributes.has(element)) {
-      this.#controlAttributes.set(element, CONTROL_ATTRIBUTES.map((name) => element.getAttribute(name)));
+      this.#controlAttributes.set(element, CONTROL_ATTRIBUTES.map((name) => getElementAttribute(element, name)));
     }
   }
 
@@ -1228,6 +1245,7 @@ export class Slick {
     const list = document.createElement("div");
     this.#list = list;
     list.className = "slick-list";
+    list.tabIndex = -1;
     slider.insertBefore(list, slideTrack);
     list.appendChild(slideTrack);
     slideTrack.style.opacity = "0";
@@ -1237,6 +1255,7 @@ export class Slick {
     this.#buildArrows();
     this.#buildDots();
     if (this.#destroyRequested) return;
+    if (this.#options.accessibility) this.#initADA();
     this.#updateDots();
     this.#setSlideClasses(
       typeof this.#currentSlide === "number" ? this.#currentSlide : 0,
@@ -1362,12 +1381,11 @@ export class Slick {
     return index;
   }
 
-  #clickHandler(event: Event): void {
-    if (this.#shouldClick === false) {
-      event.stopImmediatePropagation();
-      event.stopPropagation();
-      event.preventDefault();
-    }
+  #clickHandler(event: MouseEvent): void {
+    if (!this.#suppressClick || !this.#ownsEvent(event) || event.detail === 0) return;
+    this.#suppressClick = false;
+    event.preventDefault();
+    event.stopImmediatePropagation();
   }
 
   destroy(): void {
@@ -1390,9 +1408,9 @@ export class Slick {
     this.#unload(false);
     this.#cancelAnimations();
     clearTimeout(this.#windowDelay);
-    this.#touchObject = {};
 
     for (const slide of this.#allSlides) this.#restoreSlide(slide, rollback);
+    for (const element of this.#suppressedDescendants) this.#restoreDescendantTabIndex(element);
     for (const [slide, style] of this.#rowStyles) setElementAttribute(slide, "style", style);
     this.#rowStyles.clear();
 
@@ -1413,6 +1431,7 @@ export class Slick {
     this.#gridBuilt = false;
     this.#slideTrack?.remove();
     this.#list?.remove();
+    this.#updateAncestorTabOrder();
     this.#shortCenterAdaptiveHeight = false;
     this.#allSlides = [];
 
@@ -1441,15 +1460,10 @@ export class Slick {
     for (const [i, name] of SLIDE_ATTRIBUTES.entries()) {
       const value = attributes[i];
       if (name === "class" && !rollback && slide.classList.length) continue;
-      if (slide.getAttribute(name) !== value) setElementAttribute(slide, name, value);
+      if (getElementAttribute(slide, name) !== value) setElementAttribute(slide, name, value);
     }
     for (const descendant of slide.querySelectorAll(ADA_FOCUSABLE_SELECTOR)) {
-      if (descendant.closest(".slick-slider") !== slide.closest(".slick-slider")) continue;
-      const tabIndex = this.#descendantTabIndexes.get(descendant);
-      if (tabIndex !== undefined) {
-        setElementAttribute(descendant, "tabindex", tabIndex);
-        this.#descendantTabIndexes.delete(descendant);
-      }
+      this.#restoreDescendantTabIndex(descendant);
     }
   }
 
@@ -1616,12 +1630,17 @@ export class Slick {
       : slidesToShow;
   }
 
+  #lastNavigableIndex(): number {
+    return this.#options.centerMode
+      ? this.#slideCount - this.#options.slidesToScroll
+      : this.#getDotCount() * this.#options.slidesToScroll;
+  }
+
   #getLeft(slideIndex: number): number {
     const slidesToShow = this.#effectiveSlidesToShow();
     let targetLeft: number,
       verticalHeight: number,
       verticalOffset = 0,
-      targetSlide: HTMLElement | undefined,
       coef: number;
 
     this.#slideOffset = 0;
@@ -1721,59 +1740,13 @@ export class Slick {
 
     if (this.#options.variableWidth === true) {
       const trackSlides = directTrackSlides(this.#slideTrack, ".slick-slide");
-      const slideTrack = this.#slideTrack;
-      const list = this.#list;
-
-      if (
-        this.#slideCount <= slidesToShow ||
-        this.#options.infinite === false
-      ) {
-        targetSlide = trackSlides[slideIndex];
-      } else {
-        targetSlide = trackSlides[slideIndex + slidesToShow];
-      }
-      let targetSlideEl = targetSlide as HTMLElement | undefined;
-
-      if (this.#options.rtl === true) {
-        if (targetSlideEl) {
-          targetLeft =
-            (getContentWidth(slideTrack) -
-              targetSlideEl.offsetLeft -
-              getContentWidth(targetSlideEl)) *
-            -1;
-        } else {
-          targetLeft = 0;
-        }
-      } else {
-        targetLeft = targetSlideEl ? targetSlideEl.offsetLeft * -1 : 0;
-      }
-
-      if (this.#options.centerMode === true) {
-        if (
-          this.#slideCount <= slidesToShow ||
-          this.#options.infinite === false
-        ) {
-          targetSlide = trackSlides[slideIndex];
-        } else {
-          targetSlide = trackSlides[slideIndex + slidesToShow + 1];
-        }
-        targetSlideEl = targetSlide as HTMLElement | undefined;
-        if (this.#options.rtl === true) {
-          if (targetSlideEl) {
-            targetLeft =
-              (getContentWidth(slideTrack) -
-                targetSlideEl.offsetLeft -
-                getContentWidth(targetSlideEl)) *
-              -1;
-          } else {
-            targetLeft = 0;
-          }
-        } else {
-          targetLeft = targetSlideEl ? targetSlideEl.offsetLeft * -1 : 0;
-        }
-        targetLeft +=
-          (getContentWidth(list) - getOuterWidth(targetSlideEl)) / 2;
-      }
+      const { centerMode, infinite, rtl } = this.#options;
+      const leadingClones = infinite && this.#slideCount > slidesToShow ? slidesToShow + Number(centerMode) : 0;
+      const slide = trackSlides[slideIndex + leadingClones];
+      const width = getOuterWidth(slide);
+      const trackWidth = rtl ? getContentWidth(this.#slideTrack) : 0;
+      targetLeft = slide ? -this.#horizontalSlideOffset(slide, width, trackWidth) : 0;
+      if (centerMode) targetLeft += (getContentWidth(this.#list) - width) / 2;
     }
 
     return targetLeft;
@@ -1781,6 +1754,11 @@ export class Slick {
 
   // mutable property used by getLeft
   #slideOffset = 0;
+
+  #horizontalSlideOffset(slide: HTMLElement, width: number, trackWidth: number): number {
+    // offsetLeft is measured from the border edge, so use the border-box width in RTL.
+    return this.#options.rtl ? trackWidth - slide.offsetLeft - width : slide.offsetLeft;
+  }
 
   getOption<K extends keyof SlickOptions>(option: K): SlickOptions[K] {
     return this.#options[option];
@@ -1821,46 +1799,20 @@ export class Slick {
   }
 
   #getSlideCount(): number {
-    let slidesTraversed: number,
-      swipedSlide: HTMLElement | undefined,
-      swipeTarget: number,
-      centerOffset: number;
-    const list = this.#list;
-    const trackSlides = directTrackSlides(this.#slideTrack, ".slick-slide");
+    const { swipeToSlide, centerMode, vertical, rtl, slidesToScroll } = this.#options;
+    if (!swipeToSlide) return slidesToScroll;
 
-    centerOffset =
-      this.#options.centerMode === true
-        ? Math.floor(getContentWidth(list) / 2)
-        : 0;
-    swipeTarget = (this.#swipeLeft ?? 0) * -1 + centerOffset;
-    if (this.#options.swipeToSlide === true) {
-      for (const slide of trackSlides) {
-        let slideOuterWidth, slideOffset, slideRightBoundary;
-        slideOuterWidth = getOuterWidth(slide);
-        slideOffset = slide.offsetLeft;
-        if (this.#options.centerMode !== true)
-          slideOffset += slideOuterWidth / 2;
-        slideRightBoundary = slideOffset + slideOuterWidth;
-        if (swipeTarget < slideRightBoundary) {
-          swipedSlide = slide;
-          break;
-        }
-      }
-
-      const swipedIndex = parseInt(
-        swipedSlide?.getAttribute("data-slick-index") ??
-          String(this.#currentSlide),
-        10,
-      );
-      slidesTraversed =
-        Math.abs(
-          (Number.isNaN(swipedIndex) ? this.#currentSlide : swipedIndex) -
-            this.#currentSlide,
-        ) || 1;
-      return slidesTraversed;
-    } else {
-      return this.#options.slidesToScroll;
-    }
+    const listSize = vertical ? this.#listHeight : this.#listWidth;
+    const centerOffset = centerMode ? Math.floor((listSize ?? 0) / 2) : 0;
+    const swipeTarget = -(this.#swipeLeft ?? 0) + centerOffset;
+    const trackWidth = !vertical && rtl ? getContentWidth(this.#slideTrack) : 0;
+    const swipedSlide = directTrackSlides(this.#slideTrack, ".slick-slide").find(slide => {
+      const size = vertical ? getOuterHeight(slide) : getOuterWidth(slide);
+      const start = vertical ? slide.offsetTop : this.#horizontalSlideOffset(slide, size, trackWidth);
+      return swipeTarget < start + size * (centerMode ? 1 : 1.5);
+    });
+    const index = Number.parseInt(swipedSlide?.getAttribute("data-slick-index") ?? "", 10);
+    return Math.abs(index - this.#currentSlide) || 1;
   }
 
   goTo(slide: number, dontAnimate?: boolean): void {
@@ -1886,109 +1838,53 @@ export class Slick {
     if (document.readyState !== "loading") this.#position();
     if (this.#destroyRequested) return;
     this.#updateArrows();
-    this.#updateDots();
     const build = this.#buildEvents;
     if (creation) this.#checkResponsive(true);
     if (this.#destroyRequested) return;
     if (build === this.#buildEvents) this.#initializeFocusEvents();
-    if (this.#options.accessibility === true) this.#initADA();
+    this.#updateAncestorTabOrder();
     this.#paused = !this.#options.autoplay;
     this.#autoPlay();
   }
 
   #initADA(): void {
-    const numDotGroups = directDotItems(this.#dots).length;
-    const tabControlIndexes = this.#getNavigableIndexes().filter(
-      (val) => val >= 0 && val < this.#slideCount,
-    );
-    const originalSlides = this.#slides;
-    const clonedSlides = directTrackSlides(this.#slideTrack, ".slick-cloned");
-    const allSlides = originalSlides.concat(clonedSlides);
-    const activeSlides = directTrackSlides(this.#slideTrack, ".slick-active");
-
-    this.#clearFocusIfSlideWillBeHidden(activeSlides);
-
-    const activeSlideSet = new Set(activeSlides);
-    const hiddenSlides = allSlides.filter(
-      (slide) => !activeSlideSet.has(slide),
+    const dots = this.#dots;
+    const dotItems = directDotItems(dots);
+    const descriptions = new Map<HTMLElement, string>();
+    const panelIds = this.#slides.map((slide, i) =>
+      this.#authoredSlideAttribute(slide, "id") || `slick-slide-${this.#instanceUid}-${i}`,
     );
 
-    setAttributesOnElements(hiddenSlides, {
-      "aria-hidden": "true",
-      tabindex: "-1",
-    });
-    this.#setDescendantTabIndex(hiddenSlides, "-1");
-    setAttributesOnElements(activeSlides, { "aria-hidden": "false" });
+    dots?.setAttribute("role", "tablist");
+    for (const [i, dotItem] of dotItems.entries()) {
+      dotItem.setAttribute("role", "presentation");
+      const button = dotItem.querySelector("button");
+      const index = this.#checkNavigable(i * this.#options.slidesToScroll);
+      const slide = this.#slides[index];
+      if (!button || !slide) continue;
 
-    if (this.#dots !== null) {
-      for (const [i, slide] of originalSlides.entries()) {
-        const slideControlIndex = tabControlIndexes.indexOf(i);
-        setElementAttributes(slide, {
-          role: "tabpanel",
-          id: "slick-slide" + this.#instanceUid + i,
-          tabindex: -1,
-        });
-        if (slideControlIndex !== -1) {
-          const ariaButtonControl =
-            "slick-slide-control" + this.#instanceUid + slideControlIndex;
-          if (document.getElementById(ariaButtonControl)) {
-            setElementAttributes(slide, {
-              "aria-describedby": ariaButtonControl,
-            });
-          }
-        }
-      }
-
-      const dots = this.#dots;
-      if (dots) {
-        setElementAttribute(dots, "role", "tablist");
-        const dotItems = directDotItems(this.#dots);
-
-        for (const [i, dotItem] of dotItems.entries()) {
-          const mappedSlideIndex = tabControlIndexes[i];
-          setElementAttributes(dotItem, { role: "presentation" });
-          const button = dotItem.querySelector("button");
-          if (!button) continue;
-
-          setElementAttributes(button, {
-            role: "tab",
-            id: "slick-slide-control" + this.#instanceUid + i,
-            "aria-controls":
-              "slick-slide" + this.#instanceUid + mappedSlideIndex,
-            "aria-label": i + 1 + " / " + numDotGroups,
-            "aria-selected": null,
-            tabindex: "-1",
-          });
-        }
-
-        const currentButton = dotItems
-          .find((item) => item.classList.contains("slick-active"))
-          ?.querySelector("button");
-        if (currentButton) {
-          setElementAttributes(currentButton, {
-            "aria-selected": "true",
-            tabindex: "0",
-          });
-        }
-      }
+      const id = `slick-slide-control-${this.#instanceUid}-${i}`;
+      this.#rememberControl(button);
+      setElementAttributes(button, {
+        role: "tab",
+        id,
+        "aria-controls": panelIds[index],
+        "aria-label": `${i + 1} / ${dotItems.length}`,
+      });
+      if (!descriptions.has(slide)) descriptions.set(slide, id);
     }
 
-    for (
-      let i = this.#currentSlide, max = i + this.#options.slidesToShow;
-      i < max;
-      i++
-    ) {
-      const slide = originalSlides[i];
-      if (!slide) continue;
-
-      if (this.#options.focusOnChange) {
-        setElementAttributes(slide, { tabindex: "0" });
-      } else {
-        slide.removeAttribute("tabindex");
-      }
+    for (const [i, slide] of this.#slides.entries()) {
+      setElementAttributes(slide, {
+        role: dots ? "tabpanel" : this.#authoredSlideAttribute(slide, "role"),
+        id: dots ? panelIds[i] : this.#authoredSlideAttribute(slide, "id"),
+        "aria-describedby": descriptions.get(slide) ?? this.#authoredSlideAttribute(slide, "aria-describedby"),
+      });
     }
+  }
 
-    this.#activateADA();
+  #authoredSlideAttribute(slide: HTMLElement, name: typeof SLIDE_ATTRIBUTES[number]): string | null {
+    return this.#slideAttributes.get(slide)?.[SLIDE_ATTRIBUTES.indexOf(name)] ?? null;
   }
 
   #initializeInstanceEvents(): void {
@@ -2031,7 +1927,7 @@ export class Slick {
     for (const item of directDotItems(dots)) {
       item.addEventListener("click", () => {
         this.#goToIndex(elementSiblingIndex(item) * this.#options.slidesToScroll);
-        (item.firstElementChild as HTMLElement | null)?.focus?.();
+        (item.firstElementChild as HTMLElement | null)?.focus?.({ preventScroll: true });
       }, { signal });
       if (this.#options.pauseOnDotsHover === true) {
         item.addEventListener("mouseenter", () => this.#interrupt(true), { signal });
@@ -2054,26 +1950,34 @@ export class Slick {
       list.addEventListener("mouseenter", () => this.#interrupt(true), { signal });
       list.addEventListener("mouseleave", () => this.#interrupt(false), { signal });
     }
-    const start = (event: Event) => this.#swipeStart(event);
-    const move = (event: Event) => this.#swipeMove(event);
-    const end = (event: Event) => this.#swipeEnd(event);
-    for (const type of ["touchstart", "mousedown"]) list.addEventListener(type, start, { signal });
-    for (const type of ["touchmove", "mousemove"]) list.addEventListener(type, move, { signal });
-    for (const type of ["touchend", "mouseup", "touchcancel", "mouseleave"]) {
-      list.addEventListener(type, end, { signal });
-    }
-    list.addEventListener("click", (event) => this.#clickHandler(event), { signal });
-    if (this.#options.accessibility === true) {
+    const touchAction = list.style.getPropertyValue("touch-action");
+    const touchActionPriority = list.style.getPropertyPriority("touch-action");
+    list.style.setProperty("touch-action", this.#options.vertical ? "pan-x" : "pan-y");
+    signal.addEventListener("abort", () => {
+      this.#cancelGesture();
+      this.#suppressClick = false;
+      list.style.setProperty("touch-action", touchAction, touchActionPriority);
+    }, { once: true });
+    list.addEventListener("pointerdown", (event) => this.#swipeStart(event), { signal });
+    list.addEventListener("pointermove", (event) => this.#swipeMove(event), { signal });
+    list.addEventListener("pointerup", (event) => this.#swipeEnd(event), { signal });
+    const cancel = (event: PointerEvent) => {
+      if (event.pointerId === this.#gesture?.id) this.#cancelGesture();
+    };
+    list.addEventListener("pointercancel", cancel, { signal });
+    list.addEventListener("lostpointercapture", cancel, { signal });
+    list.addEventListener("click", (event) => this.#clickHandler(event), { capture: true, signal });
+    if (this.#options.accessibility) {
       list.addEventListener("keydown", (event) => this.#keyHandler(event), { signal });
     }
-    if (this.#options.focusOnSelect === true) {
-      const select = (event: Event) => this.#selectHandler(event);
-      for (const slide of directTrackSlides(track)) slide.addEventListener("click", select, { signal });
+    if (this.#options.focusOnSelect) {
+      track.addEventListener("click", (event) => this.#selectHandler(event), { signal });
     }
-    const preventDrag = (event: Event) => event.preventDefault();
-    for (const target of track.querySelectorAll(':not([draggable="true"])')) {
-      target.addEventListener("dragstart", preventDrag, { signal });
-    }
+    track.addEventListener("dragstart", (event) => {
+      if (!this.#ownsEvent(event)) return;
+      const draggable = closestMatchingElement(event.target, '[draggable="true"]');
+      if (!draggable || !track.contains(draggable)) event.preventDefault();
+    }, { signal });
   }
 
   #initializeFocusEvents(): void {
@@ -2109,16 +2013,21 @@ export class Slick {
     }
   }
 
+  #ownsEvent(event: Event): boolean {
+    return owningCarousel(event.target) === this;
+  }
+
   #keyHandler(event: KeyboardEvent): void {
-    const owner = closestMatchingElement(event.target, ".slick-slider");
-    if (owner && owner !== this.element) return;
-    if (!(event.target instanceof Element) || !event.target.matches("textarea, input, select")) {
-      if (event.keyCode === 37 && this.#options.accessibility === true) {
-        this.#goToRelative(this.#options.rtl === true ? "next" : "previous");
-      } else if (event.keyCode === 39 && this.#options.accessibility === true) {
-        this.#goToRelative(this.#options.rtl === true ? "previous" : "next");
-      }
-    }
+    if (!this.#options.accessibility || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+    const owner = owningCarousel(event.target);
+    if (owner && owner !== this) return;
+
+    if (closestMatchingElement(event.target, "input, textarea, select") ||
+        closestMatchingElement(event.target, "[contenteditable]")?.isContentEditable) return;
+
+    const forward = (event.key === "ArrowRight") !== this.#options.rtl;
+    this.#goToRelative(forward ? "next" : "previous");
   }
 
   #fadeLazyImage(image: HTMLImageElement, build: AbortController): void {
@@ -2338,8 +2247,8 @@ export class Slick {
     this.play();
   }
 
-  #startMotion(index: number): SlideMotion {
-    const motion = { index, done: false, settled: false };
+  #startMotion(index: number, autoplay: boolean): SlideMotion {
+    const motion = { index, autoplay, done: false, settled: false };
     this.#motions.push(motion);
     this.#motion = motion;
     if (!this.#options.useCSS) this.#clearMotionTransitions();
@@ -2378,15 +2287,9 @@ export class Slick {
     if (this.#destroyRequested || this.#motion !== motion) return;
     this.#swipeLeft = null;
     if (this.#options.autoplay) this.#autoPlay();
-    if (this.#options.accessibility === true) {
-      this.#initADA();
-      if (this.#options.focusOnChange) {
-        const currentSlide = this.#slideAt(this.#currentSlide);
-        if (currentSlide) {
-          currentSlide.setAttribute("tabindex", "0");
-          currentSlide.focus();
-        }
-      }
+    if (this.#options.accessibility && this.#options.focusOnChange &&
+        (!motion.autoplay || this.#root.contains(this.#root.ownerDocument.activeElement))) {
+      this.#focusSlideOrList(this.#slideAt(this.#currentSlide));
     }
   }
 
@@ -2409,20 +2312,16 @@ export class Slick {
   #rebuild(initializing?: boolean): void {
     this.#teardown(true);
     this.#rootNodes = Array.from(this.#root.childNodes);
-    this.#dragging = false;
     this.#direction = 1;
     this.#listWidth = null;
     this.#listHeight = null;
-    this.#scrolling = false;
     this.#slideCount = 0;
     this.#slideWidth = 0;
     this.#slideTrack = null;
     this.#slides = [];
     this.#slideOffset = 0;
     this.#swipeLeft = null;
-    this.#swiping = false;
     this.#list = null;
-    this.#touchObject = {};
     this.#transformsEnabled = false;
     if (this.#destroyRequested) return;
     this.#init();
@@ -2463,10 +2362,12 @@ export class Slick {
     this.#buildDots();
     if (this.#destroyRequested) return;
     this.#updateArrows();
+    if (this.#options.accessibility) this.#initADA();
     this.#updateDots();
     this.#initializeControlEvents();
     this.#initializeBuildEvents();
     this.#setSlideClasses(this.#currentSlide);
+    this.#updateAncestorTabOrder();
     this.#position();
     if (this.#destroyRequested) return;
     this.#initializeFocusEvents();
@@ -2730,22 +2631,17 @@ export class Slick {
       this.#options.useTransform && this.#animType === "transform";
   }
 
-  #clearFocusIfSlideWillBeHidden(visibleSlides: Element[]): void {
-    const slider = this.#root;
-    const activeElement = document.activeElement as HTMLElement | null;
-    if (!slider || !activeElement || !slider.contains(activeElement)) return;
-
-    const focusedSlide = directTrackSlides(this.#slideTrack, ".slick-slide")
-      .find((slide) => slide.contains(activeElement));
-    if (!focusedSlide) return;
-    const visibleSlideSet = new Set(visibleSlides);
-    if (visibleSlideSet.has(focusedSlide)) return;
-
-    activeElement.blur?.();
+  #focusSlideOrList(slide?: HTMLElement): void {
+    const list = this.#list;
+    slide?.focus({ preventScroll: true });
+    if (!this.#unslicked && this.#list === list && (!slide || slide.ownerDocument.activeElement !== slide)) {
+      list?.focus({ preventScroll: true });
+    }
   }
 
   #setSlideClasses(index: number): void {
     let centerOffset: number, indexOffset: number, remainder: number;
+    const build = this.#buildEvents;
     const allSlides = directTrackSlides(this.#slideTrack, ".slick-slide");
     const originalSlides = this.#slides;
     const currentSlide = originalSlides[index];
@@ -2836,18 +2732,35 @@ export class Slick {
       }
     }
 
-    const visibleSlides = allSlides.filter((slide) =>
-      slide.classList.contains("slick-active"),
+    const visibleSlides = allSlides.filter((slide) => slide.classList.contains("slick-active"));
+    const activeElement = this.#root.ownerDocument.activeElement;
+    const focusWillBeHidden = activeElement && allSlides.some(
+      (slide) => !slide.classList.contains("slick-active") && slide.contains(activeElement),
     );
-    this.#clearFocusIfSlideWillBeHidden(visibleSlides);
-    const visibleSlideSet = new Set(visibleSlides);
-    for (const slide of allSlides) {
-      setElementAttribute(
-        slide,
-        "aria-hidden",
-        visibleSlideSet.has(slide) ? "false" : "true",
-      );
+
+    for (const slide of visibleSlides) {
+      slide.setAttribute("aria-hidden", "false");
+      if (this.#options.accessibility && !slide.classList.contains("slick-cloned")) {
+        const tabIndex = this.#authoredSlideAttribute(slide, "tabindex");
+        setElementAttribute(slide, "tabindex", this.#options.focusOnChange && slide === currentSlide
+          ? "0"
+          : tabIndex);
+      }
     }
+
+    if (focusWillBeHidden) {
+      this.#focusSlideOrList(currentSlide?.classList.contains("slick-active") ? currentSlide : undefined);
+      if (this.#unslicked || this.#destroyRequested || this.#buildEvents !== build ||
+          (currentSlide && !currentSlide.classList.contains("slick-current"))) return;
+    }
+
+    for (const slide of allSlides) {
+      const visible = slide.classList.contains("slick-active");
+      const clone = slide.classList.contains("slick-cloned");
+      if (!visible) slide.setAttribute("aria-hidden", "true");
+      if (this.#options.accessibility && (!visible || clone)) setElementAttribute(slide, "tabindex", "-1");
+    }
+    this.#updateDescendantTabOrder();
 
     if (!this.#setupActions && this.#lazyBuild && this.#lazyBuild === this.#buildEvents && (
       this.#options.lazyLoad === "ondemand" ||
@@ -2898,9 +2811,11 @@ export class Slick {
   }
 
   #selectHandler(event: Event): void {
+    if (!this.#ownsEvent(event)) return;
     const targetSlide = closestSlickSlide(event.target);
+    if (!targetSlide || targetSlide.parentElement !== this.#slideTrack) return;
     let index = parseInt(
-      targetSlide?.getAttribute("data-slick-index") ?? "0",
+      targetSlide.getAttribute("data-slick-index") ?? "0",
       10,
     );
     if (Number.isNaN(index)) index = 0;
@@ -2911,22 +2826,20 @@ export class Slick {
     this.#slideHandler(index);
   }
 
-  #slideHandler(index: number, sync = false, dontAnimate = false): void {
+  #slideHandler(index: number, sync = false, dontAnimate = false, autoplay = false): void {
     if (this.#unslicked || this.#destroyRequested || this.#slideCount === 0 || !Number.isFinite(index)) return;
     if (this.#animating && this.#options.waitForAnimate) return;
     const oldSlide = this.#currentSlide;
     if (this.#options.fade && oldSlide === index) return;
 
     const slidesToScroll = this.#options.slidesToScroll;
-    const lastIndex = this.#options.infinite ? Infinity
-      : this.#options.centerMode ? this.#slideCount - slidesToScroll
-      : this.#getDotCount() * slidesToScroll;
-    if (!this.#options.infinite && (index < 0 || index > lastIndex)) {
+    if (!this.#options.infinite && (index < 0 || index > this.#lastNavigableIndex())) {
       if (!this.#options.fade) {
-        const motion = this.#startMotion(oldSlide);
+        const motion = this.#startMotion(oldSlide, autoplay);
         const complete = () => this.#completeMotion(motion);
         if (!dontAnimate && this.#slideCount > this.#options.slidesToShow) {
-          this.#animateSlide(this.#getLeft(oldSlide), complete);
+          if (this.#prefersReducedMotion()) this.#finishReducedMotion(motion);
+          else this.#animateSlide(this.#getLeft(oldSlide), complete);
         } else {
           complete();
         }
@@ -2944,7 +2857,7 @@ export class Slick {
     if (animSlide < 0 || animSlide >= this.#slideCount) return;
 
     this.#autoPlayClear();
-    const motion = this.#startMotion(animSlide);
+    const motion = this.#startMotion(animSlide, autoplay);
     const complete = () => this.#completeMotion(motion);
     this.#animating = true;
     fireEvent(this.#root, "beforeChange", [this, oldSlide, animSlide]);
@@ -2954,13 +2867,18 @@ export class Slick {
     }
     this.#currentSlide = animSlide;
     this.#setSlideClasses(animSlide);
-    if (!sync && animSlide !== oldSlide) this.#asNavFor(animSlide);
+    if (!sync && animSlide !== oldSlide) this.#asNavFor(animSlide, autoplay);
     if (this.#motion !== motion || this.#destroyRequested) {
       complete();
       return;
     }
     this.#updateDots();
     this.#updateArrows();
+
+    if (!dontAnimate && this.#prefersReducedMotion()) {
+      this.#finishReducedMotion(motion);
+      return;
+    }
 
     if (this.#options.fade) {
       if (dontAnimate) {
@@ -2984,6 +2902,35 @@ export class Slick {
     } else {
       complete();
     }
+  }
+
+  #prefersReducedMotion(): boolean {
+    return this.#options.respectReducedMotion &&
+      this.#root.ownerDocument.defaultView?.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true;
+  }
+
+  #finishReducedMotion(motion: SlideMotion): void {
+    // Disable transitions until the final styles take effect. Restoring a transition
+    // shorthand alone can leave a running transition active for that property.
+    const elements = new Set(this.#motionTransitions.keys());
+    if (this.#list) elements.add(this.#list);
+    if (this.#options.fade) {
+      for (const slide of this.#slides) elements.add(slide);
+    } else if (this.#slideTrack) {
+      elements.add(this.#slideTrack);
+    }
+    for (const element of elements) {
+      if (!this.#motionTransitions.has(element)) this.#motionTransitions.set(element, element.style.transition);
+      element.style.transition = "none";
+    }
+    this.#cancelAnimationFrames();
+    for (const pending of this.#motions) pending.done = true;
+    this.#setHeight();
+    if (this.#options.fade) this.#setFade();
+    else this.#setCSS(this.#getLeft(this.#currentSlide));
+    void this.#list?.offsetWidth;
+    this.#clearMotionTransitions();
+    this.#completeMotion(motion);
   }
 
   #startLoad(): void {
@@ -3011,180 +2958,111 @@ export class Slick {
     slider?.classList.add("slick-loading");
   }
 
-  #swipeDirection(): string {
-    let xDist: number, yDist: number, r: number, swipeAngle: number;
-    const { startX, startY, curX, curY } = this.#touchObject;
-    if (startX === undefined || startY === undefined || curX === undefined || curY === undefined) return "vertical";
-    xDist = startX - curX;
-    yDist = startY - curY;
-    r = Math.atan2(yDist, xDist);
-    swipeAngle = Math.round((r * 180) / Math.PI);
-    if (swipeAngle < 0) swipeAngle = 360 - Math.abs(swipeAngle);
+  #swipeStart(event: PointerEvent): void {
+    if (!this.#ownsEvent(event) || this.#gesture) return;
+    this.#suppressClick = false;
+    if (!event.isPrimary || event.button !== 0 || !this.#options.swipe ||
+        (event.pointerType === "mouse" ? !this.#options.draggable : !this.#options.touchMove) ||
+        this.#slideCount <= this.#options.slidesToShow ||
+        !(event.target instanceof Element)) return;
 
-    if (swipeAngle <= 45 && swipeAngle >= 0)
-      return this.#options.rtl === false ? "left" : "right";
-    if (swipeAngle <= 360 && swipeAngle >= 315)
-      return this.#options.rtl === false ? "left" : "right";
-    if (swipeAngle >= 135 && swipeAngle <= 225)
-      return this.#options.rtl === false ? "right" : "left";
-    if (this.#options.verticalSwiping === true) {
-      if (swipeAngle >= 35 && swipeAngle <= 135) return "down";
-      else return "up";
-    }
-    return "vertical";
+    const dimension = this.#options.verticalSwiping ? this.#listHeight : this.#listWidth;
+    // Capturing on the pressed element preserves the normal target of taps and clicks.
+    const target = event.target;
+    if (event.isTrusted) target.setPointerCapture(event.pointerId);
+    this.#gesture = {
+      id: event.pointerId,
+      target,
+      startX: event.clientX,
+      startY: event.clientY,
+      minSwipe: (dimension ?? 0) / this.#options.touchThreshold,
+      length: 0,
+      direction: "left",
+      edgeHit: false,
+      trackMoved: false,
+      suppressClick: false,
+    };
   }
 
-  #swipeEnd(event: PointerEventData): boolean | void {
-    if (!this.#prepareSwipe(event)) return;
-    let slideCount: number = 0,
-      direction: string;
-    this.#dragging = false;
-    this.#swiping = false;
-    if (this.#scrolling) {
-      this.#scrolling = false;
-      return false;
+  #swipeMove(event: PointerEvent): void {
+    const gesture = this.#gesture;
+    if (!gesture || event.pointerId !== gesture.id) return;
+    const dx = event.clientX - gesture.startX;
+    const dy = event.clientY - gesture.startY;
+    const verticalSwipe = this.#options.verticalSwiping;
+    const distance = verticalSwipe ? dy : dx;
+    const crossDistance = verticalSwipe ? dx : dy;
+    const length = Math.abs(distance);
+    gesture.suppressClick ||= Math.max(length, Math.abs(crossDistance)) > 10;
+    if (!gesture.axis) {
+      if (Math.max(length, Math.abs(crossDistance)) <= 4) return;
+      gesture.axis = length >= Math.abs(crossDistance) ? "swipe" : "scroll";
     }
-    this.#interrupted = false;
-    this.#shouldClick = (this.#touchObject.swipeLength ?? 0) <= 10;
-    if (this.#touchObject.curX === undefined) return false;
+    if (gesture.axis !== "swipe") return;
 
-    if (this.#touchObject.edgeHit === true) {
-      fireEvent(this.#root, "edge", [this, this.#swipeDirection()]);
-    }
+    this.#list?.classList.add("dragging");
+    if (event.cancelable) event.preventDefault();
 
-    if (this.#touchObject.swipeLength !== undefined && this.#touchObject.minSwipe !== undefined && this.#touchObject.swipeLength >= this.#touchObject.minSwipe) {
-      direction = this.#swipeDirection();
-      switch (direction) {
-        case "left":
-        case "down":
-          slideCount = this.#options.swipeToSlide
-            ? this.#checkNavigable(this.#currentSlide + this.#getSlideCount())
-            : this.#currentSlide + this.#getSlideCount();
-          break;
-        case "right":
-        case "up":
-          slideCount = this.#options.swipeToSlide
-            ? this.#checkNavigable(this.#currentSlide - this.#getSlideCount())
-            : this.#currentSlide - this.#getSlideCount();
-          break;
-      }
-      if (direction != "vertical") {
-        this.#slideHandler(slideCount);
-        this.#touchObject = {};
-        fireEvent(this.#root, "swipe", [this, direction]);
-      }
-    } else {
-      if (this.#touchObject.startX !== this.#touchObject.curX) {
-        this.#slideHandler(this.#currentSlide);
-        this.#touchObject = {};
-      }
+    const forward = (distance < 0) !== (!verticalSwipe && this.#options.rtl);
+    gesture.direction = verticalSwipe ? forward ? "down" : "up" : forward ? "left" : "right";
+    gesture.length = length;
+    gesture.edgeHit = !this.#options.infinite && (forward
+      ? this.#currentSlide >= this.#lastNavigableIndex()
+      : this.#currentSlide === 0);
+
+    if (this.#animating) return;
+    const friction = gesture.edgeHit ? this.#options.edgeFriction : 1;
+    const scale = this.#options.vertical && !verticalSwipe
+      ? this.#listWidth ? (this.#listHeight ?? 0) / this.#listWidth : 0
+      : 1;
+    const offset = (forward ? -1 : 1) * length * friction * scale;
+    const left = this.#getLeft(this.#currentSlide);
+    this.#swipeLeft = left + offset;
+    if (!this.#options.fade && this.#options.touchMove && (offset !== 0 || gesture.trackMoved)) {
+      this.#setCSS(this.#swipeLeft);
+      gesture.trackMoved = offset !== 0;
     }
   }
 
-  #prepareSwipe(event: PointerEventData): boolean {
-    if (this.#options.swipe === false || (this.#options.draggable === false && event.type.includes("mouse"))) {
-      return false;
-    }
+  #swipeEnd(event: PointerEvent): void {
+    const gesture = this.#gesture;
+    if (!gesture || event.pointerId !== gesture.id) return;
+    this.#releaseGesture(gesture);
+    this.#suppressClick = gesture.suppressClick || gesture.trackMoved;
+    if (gesture.axis !== "swipe") return;
 
-    this.#touchObject.fingerCount = event.touches?.length ?? 1;
-    const dimension = this.#options.verticalSwiping === true ? this.#listHeight : this.#listWidth;
-    this.#touchObject.minSwipe = (dimension ?? 0) / this.#options.touchThreshold;
-    return true;
-  }
+    const { direction, edgeHit, length, minSwipe, trackMoved } = gesture;
+    const track = this.#slideTrack;
+    if (edgeHit) fireEvent(this.#root, "edge", [this, direction]);
+    if (this.#unslicked || this.#slideTrack !== track) return;
 
-  #swipeMove(event: PointerEventData): boolean | void {
-    if (!this.#prepareSwipe(event)) return;
-    let curLeft: number,
-      swipeDirection: string,
-      swipeLength: number,
-      positionOffset: number,
-      verticalSwipeLength: number;
-    const listWidth = Number(this.#listWidth ?? 0);
-    const listHeight = Number(this.#listHeight ?? 0);
-    const touches = event.touches !== undefined ? event.touches : null;
-
-    if (!this.#dragging || this.#scrolling || (touches && touches.length !== 1) ||
-        this.#touchObject.startX === undefined || this.#touchObject.startY === undefined)
-      return false;
-
-    curLeft = this.#getLeft(this.#currentSlide);
-    const pointer = getPointerCoordinates(event);
-    this.#touchObject.curX = pointer.x;
-    this.#touchObject.curY = pointer.y;
-    this.#touchObject.swipeLength = Math.round(
-      Math.sqrt(Math.pow(this.#touchObject.curX - this.#touchObject.startX, 2)),
-    );
-    verticalSwipeLength = Math.round(
-      Math.sqrt(Math.pow(this.#touchObject.curY - this.#touchObject.startY, 2)),
-    );
-
-    if (
-      !this.#options.verticalSwiping &&
-      !this.#swiping &&
-      verticalSwipeLength > 4
-    ) {
-      this.#scrolling = true;
-      return false;
-    }
-    if (this.#options.verticalSwiping === true)
-      this.#touchObject.swipeLength = verticalSwipeLength;
-    swipeDirection = this.#swipeDirection();
-    if (this.#touchObject.swipeLength > 4) {
-      this.#swiping = true;
-      if (event.cancelable !== false) event.preventDefault();
-    }
-    positionOffset =
-      (this.#options.rtl === false ? 1 : -1) *
-      (this.#touchObject.curX > this.#touchObject.startX ? 1 : -1);
-    if (this.#options.verticalSwiping === true) {
-      positionOffset = this.#touchObject.curY > this.#touchObject.startY ? 1 : -1;
-    }
-    swipeLength = this.#touchObject.swipeLength;
-    this.#touchObject.edgeHit = false;
-    if (this.#options.infinite === false) {
-      if (
-        (this.#currentSlide === 0 && swipeDirection === "right") ||
-        (this.#currentSlide >= this.#getDotCount() && swipeDirection === "left")
-      ) {
-        swipeLength = this.#touchObject.swipeLength * this.#options.edgeFriction;
-        this.#touchObject.edgeHit = true;
-      }
-    }
-    if (this.#options.vertical === false) {
-      this.#swipeLeft = curLeft + swipeLength * positionOffset;
-    } else {
-      this.#swipeLeft =
-        curLeft +
-        swipeLength *
-          (listWidth === 0 ? 0 : listHeight / listWidth) *
-          positionOffset;
-    }
-    if (this.#options.verticalSwiping === true) {
-      this.#swipeLeft = curLeft + swipeLength * positionOffset;
-    }
-    if (this.#options.fade === true || this.#options.touchMove === false)
-      return false;
-    if (this.#animating === true) {
+    if (length >= minSwipe) {
+      const forward = direction === "left" || direction === "down";
+      const index = this.#currentSlide + (forward ? 1 : -1) * this.#getSlideCount();
+      const destination = this.#options.swipeToSlide ? this.#checkNavigable(index) : index;
       this.#swipeLeft = null;
-      return false;
+      const inRange = destination >= 0 && destination <= this.#lastNavigableIndex();
+      if (trackMoved || this.#options.infinite || inRange) this.#slideHandler(destination);
+      fireEvent(this.#root, "swipe", [this, direction]);
+    } else {
+      this.#swipeLeft = null;
+      if (trackMoved) this.#slideHandler(this.#currentSlide);
     }
-    if (this.#swipeLeft !== null) this.#setCSS(this.#swipeLeft);
   }
 
-  #swipeStart(event: PointerEventData): boolean | void {
-    if (!this.#prepareSwipe(event)) return;
-    this.#interrupted = true;
-    if (
-      this.#touchObject.fingerCount !== 1 ||
-      this.#slideCount <= this.#options.slidesToShow
-    ) {
-      this.#touchObject = {};
-      return false;
-    }
-    const pointer = getPointerCoordinates(event);
-    this.#touchObject.startX = this.#touchObject.curX = pointer.x;
-    this.#touchObject.startY = this.#touchObject.curY = pointer.y;
-    this.#dragging = true;
+  #releaseGesture(gesture: PointerGesture): void {
+    this.#gesture = null;
+    this.#list?.classList.remove("dragging");
+    if (gesture.target.hasPointerCapture?.(gesture.id)) gesture.target.releasePointerCapture(gesture.id);
+  }
+
+  #cancelGesture(): void {
+    const gesture = this.#gesture;
+    if (!gesture) return;
+    this.#releaseGesture(gesture);
+    this.#suppressClick = gesture.suppressClick || gesture.trackMoved;
+    this.#swipeLeft = null;
+    if (gesture.trackMoved) this.#setCSS(this.#getLeft(this.#currentSlide));
   }
 
   unfilterSlides(): void {
@@ -3252,15 +3130,17 @@ export class Slick {
   }
 
   #updateDots(): void {
-    const dotsRoot = this.#dots;
-    if (dotsRoot instanceof Element) {
-      const dotItems = Array.from(dotsRoot.querySelectorAll("li"));
-      removeClassName(dotItems, "slick-active");
-
-      const activeDotIndex = Math.floor(
-        this.#currentSlide / this.#options.slidesToScroll,
-      );
-      dotItems[activeDotIndex]?.classList.add("slick-active");
+    const activeDotIndex = Math.floor(this.#currentSlide / this.#options.slidesToScroll);
+    for (const [index, item] of directDotItems(this.#dots).entries()) {
+      const active = index === activeDotIndex;
+      item.classList.toggle("slick-active", active);
+      if (this.#options.accessibility) {
+        const button = item.querySelector('button[role="tab"]');
+        if (button) setElementAttributes(button, {
+          "aria-selected": active ? "true" : null,
+          tabindex: active ? "0" : "-1",
+        });
+      }
     }
   }
 

@@ -7,7 +7,6 @@
     -webkit-user-select: none;
     user-select: text;
     -webkit-touch-callout: none;
-    touch-action: pan-y;
     -webkit-tap-highlight-color: transparent;
 }
 
@@ -20,10 +19,16 @@
 
     margin: 0;
     padding: 0;
+    touch-action: pan-y;
 }
-.slick-list:focus
+.slick-vertical > .slick-list
 {
-    outline: none;
+    touch-action: pan-x;
+}
+.slick-list:focus-visible
+{
+    outline: var(--slick-focus-outline, 2px solid currentColor);
+    outline-offset: -2px;
 }
 .slick-list.draggable {
     cursor: pointer;
@@ -86,7 +91,7 @@
 {
     display: none;
 }
-.slick-slide.dragging img
+.slick-list.dragging img
 {
     pointer-events: none;
 }

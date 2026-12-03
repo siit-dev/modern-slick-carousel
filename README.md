@@ -154,19 +154,20 @@ Pass `true` as the refresh argument to rebuild with the effective options.
 | `customPaging` | Numbered button | Callback `(slick, dotIndex) => content`. Prefer returning a new native button element for accessible pagination. |
 | `accessibility` | `true` | Enable Slick's keyboard handling and ARIA updates. |
 | `focusOnSelect` | `false` | Select a slide on click. |
-| `focusOnChange` | `false` | Focus the current slide following navigation. |
+| `focusOnChange` | `false` | Focus the current slide without scrolling. Autoplay moves focus only when it is already inside the carousel. |
 | `autoplay` | `false` | Enable automatic navigation. |
 | `autoplaySpeed` | `3000` | Autoplay interval in milliseconds. |
 | `pauseOnHover`, `pauseOnFocus` | `true` | Pause autoplay on hover or focus. |
 | `pauseOnDotsHover` | `false` | Pause autoplay while hovering pagination. |
 | `draggable` | `true` | Enable mouse dragging. |
-| `swipe` | `true` | Enable swipe gestures. |
+| `swipe` | `true` | Enable mouse, touch and pen swipe gestures. |
 | `swipeToSlide` | `false` | Select the destination using the swipe distance. |
-| `touchMove` | `true` | Move the track during a gesture. |
+| `touchMove` | `true` | Enable touch and pen gestures and move the track during a drag. |
 | `touchThreshold` | `5` | Swipe threshold divisor. |
 | `edgeFriction` | `0.35` | Resistance at non-infinite edges. |
 | `fade` | `false` | Use opacity transitions rather than slide movement. |
 | `speed` | `500` | Animation duration in milliseconds. |
+| `respectReducedMotion` | `true` | Complete slide, fade and adaptive-height animations immediately when the system requests reduced motion. |
 | `cssEase` | `"ease"` | CSS transition easing. |
 | `easing` | `"linear"` | JavaScript easing: `"linear"` or `"swing"`. Unknown names fall back to linear. |
 | `useCSS` | `true` | Use CSS transitions for transform/fade animations; false uses native JavaScript. |
@@ -305,6 +306,26 @@ slick.setOption({ dots: true, arrows: false }, true);
   `afterChange` in navigation order.
 - Lazy loading reuses each image's in-flight or completed request across
   refreshes. Image events follow the current build.
+- Slide sizing uses fractional layout dimensions, so CSS transforms on the
+  carousel or its ancestors do not change its measurements.
+- When a slide hides the focused element, focus moves without scrolling to the
+  new current slide or to the list. The list's keyboard focus outline can be
+  styled with `--slick-focus-outline`. Arrow keys work from that fallback and
+  are ignored in editable controls or when a modifier key is held.
+- Pagination uses instance-scoped ARIA IDs, preserves authored slide IDs and
+  keeps the tab and panel relationships current through rebuilds. Hidden slides
+  and clones stay out of the tab order. Visible original slides recover their
+  authored descendant `tabindex` values, and peeking slides remain clickable.
+- `focusOnChange` moves focus without scrolling. Autoplay can move focus only
+  when it is already inside the carousel.
+- `respectReducedMotion` is enabled by default and checks the system preference
+  at each animation. Slide movement, fades and adaptive height finish immediately
+  when reduced motion is requested. Autoplay keeps its regular interval.
+- Dragging and swiping use Pointer Events with pointer capture. Mouse dragging
+  requires `draggable` and `swipe`. Touch and pen require `swipe` and `touchMove`.
+  The list allows native vertical page scrolling in horizontal layouts and
+  horizontal scrolling in vertical layouts. It suppresses the click after a
+  drag. Nested carousels handle their own drag, swipe and `focusOnSelect` interactions.
 
 ## Events
 

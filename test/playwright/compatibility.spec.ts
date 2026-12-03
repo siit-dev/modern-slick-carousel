@@ -142,11 +142,7 @@ test("arrow keys inside a nested carousel move only the inner carousel", async (
   await expect(current("#inner")).toHaveAttribute("data-slick-index", "1");
   await expect(current("#outer")).toHaveAttribute("data-slick-index", "0");
 
-  // The first change blurs the hidden button, so return focus to the inner list.
-  await page.locator("#inner > .slick-list").evaluate(list => {
-    list.setAttribute("tabindex", "0");
-    (list as HTMLElement).focus();
-  });
+  await expect(page.locator("#inner > .slick-list")).toBeFocused();
   await page.keyboard.press("ArrowLeft");
   await expect(current("#inner")).toHaveAttribute("data-slick-index", "0");
   await expect(current("#outer")).toHaveAttribute("data-slick-index", "0");

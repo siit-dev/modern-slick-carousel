@@ -30,7 +30,6 @@ const originalSlides =
   "#carousel > .slick-list > .slick-track > .slick-slide:not(.slick-cloned)";
 const instant = { rows: 0, speed: 0 };
 
-// Mark expected failures at the assertion so a setup error still fails the suite.
 for (const resize of [false, true]) {
   test(`01 restores the same filtered slides on destroy${resize ? " after a breakpoint refresh" : ""}`, async ({
     page,
@@ -254,12 +253,34 @@ test("03 slide widths use layout dimensions under a scaled ancestor", async ({
   const widths = await slideWidths(page, root);
   expect(widths).toHaveLength(3);
 
-  // BUG(4.0): Slide sizing uses transformed bounding rectangles — remove test.fail() when fixed
-  test.fail();
   expect(
     widths.every((width) => Math.abs(width - 300) <= 1),
     `Widths: ${widths}`,
   ).toBe(true);
+});
+
+test("03 RTL variable-width alignment uses fractional border boxes under a transform", async ({ page }) => {
+  await page.goto(fixture);
+  await page.locator(root).evaluate((carousel) => {
+    (carousel as HTMLElement).style.transform = "scale(0.5)";
+    for (const [index, panel] of Array.from(carousel.children).entries()) {
+      (panel as HTMLElement).style.cssText =
+        `box-sizing: content-box; width: ${150.5 + 13.25 * index}px; padding: 0 7px; border: 2px solid`;
+    }
+  });
+  const id = await mount(page, root, { ...instant, rtl: true, variableWidth: true });
+  const alignment = () => page.locator(listSelector).evaluate((list) => {
+    const slide = list.querySelector(".slick-current")!;
+    const box = slide.getBoundingClientRect();
+    return { width: box.width, rightGap: box.right - list.getBoundingClientRect().right };
+  });
+  for (const [index, layoutWidth] of [168.5, 181.75].entries()) {
+    expect(await current(page, id)).toBe(index);
+    const { width, rightGap } = await alignment();
+    expect(width).toBeCloseTo(layoutWidth / 2, 1);
+    expect(Math.abs(rightGap)).toBeLessThan(1);
+    if (index === 0) await next(page, id);
+  }
 });
 
 test("04 hidden center mode writes no negative inline slide widths and remeasures when shown", async ({
@@ -310,12 +331,24 @@ test("05 keyboard navigation continues when the focused slide becomes hidden", a
   await expect(firstButton).toBeFocused();
   await page.keyboard.press("ArrowRight");
   expect(await current(page, id)).toBe(1);
+  await expect(page.locator(listSelector)).toBeFocused();
+  await expect(page.locator(listSelector)).toHaveCSS("outline-style", "solid");
   await page.keyboard.press("ArrowRight");
   const finalIndex = await current(page, id);
 
-  // BUG(4.0): Moving off the focused slide leaves focus outside the carousel — remove test.fail() when fixed
-  test.fail();
   expect(finalIndex).toBe(2);
+});
+
+test("05 hands focus to the new current slide when it has an authored tabindex", async ({ page }) => {
+  await page.goto(fixture);
+  await page.locator("#carousel > .panel").nth(1).evaluate((slide) => slide.setAttribute("tabindex", "-1"));
+  const id = await mount(page, root, { ...instant, infinite: false });
+  await page.locator(`${listSelector} .slick-current button`).focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(page.locator(`${listSelector} .slick-current`)).toBeFocused();
+  await page.keyboard.press("ArrowRight");
+  expect(await current(page, id)).toBe(2);
+  await expect(page.locator(listSelector)).toBeFocused();
 });
 
 test.describe("06 generated ARIA relationships", () => {
@@ -343,8 +376,6 @@ test.describe("06 generated ARIA relationships", () => {
     );
     expect(allIds.length).toBeGreaterThanOrEqual(11 * 11 * 2);
 
-    // BUG(4.0): Concatenating instance and slide numbers generates duplicate IDs — remove test.fail() when fixed
-    test.fail();
     expect(duplicates).toEqual([]);
   });
 
@@ -361,10 +392,48 @@ test.describe("06 generated ARIA relationships", () => {
       );
     expect(references).toHaveLength(11 * 11);
 
-    // BUG(4.0): Slide descriptions are initialized before the dot IDs exist — remove test.fail() when fixed
-    test.fail();
     expect(references.filter(Boolean)).toHaveLength(references.length);
   });
+});
+
+test("06 custom paging references authored slide IDs through both rebuild paths", async ({ page }) => {
+  await page.setViewportSize({ width: 1100, height: 600 });
+  await page.goto(fixture);
+  const panels = page.locator("#carousel > .panel");
+  await panels.first().evaluate((panel) => panel.setAttribute("id", "authored-slide"));
+  const id = await mount(page, root, {
+    ...instant,
+    dots: true,
+    infinite: false,
+    customPaging: "button",
+    responsive: [{ breakpoint: 900, settings: { slidesToShow: 2 } }],
+  }, { events: ["breakpoint"] });
+  const checkRelationships = async (count: number) => {
+    const tabs = page.locator(root).getByRole("tab");
+    await expect(tabs).toHaveCount(count);
+    await expect(tabs.first()).toHaveText("Page 1");
+    await expect(tabs.first()).toHaveAttribute("aria-controls", "authored-slide");
+    const valid = await tabs.evaluateAll((tabs) => tabs.every((tab, index) => {
+      const panel = document.getElementById(tab.getAttribute("aria-controls") ?? "");
+      return tab.id.endsWith(`-${index}`) && /^slick-slide-control-\d+-\d+$/.test(tab.id) &&
+        panel?.getAttribute("role") === "tabpanel" && panel.getAttribute("aria-describedby") === tab.id;
+    }));
+    expect(valid).toBe(true);
+  };
+  await checkRelationships(3);
+  const panelId = await page.locator(originalSlides).nth(1).getAttribute("id");
+  expect(panelId).toMatch(/^slick-slide-\d+-1$/);
+
+  await addSlide(page, id, '<div class="panel">D</div>');
+  await checkRelationships(4);
+  await page.setViewportSize({ width: 700, height: 600 });
+  await expect.poll(() => readEvents(page, id)).toEqual([{ name: "breakpoint", breakpoint: 900 }]);
+  await checkRelationships(3);
+  await expect(page.locator(originalSlides).nth(1)).toHaveAttribute("id", panelId!);
+
+  await destroy(page, id);
+  expect(await panels.evaluateAll((panels) => panels.map(panel => panel.getAttribute("id"))))
+    .toEqual(["authored-slide", null, null, null]);
 });
 
 test("07 an author-supplied negative tabindex survives init and navigation", async ({
@@ -387,8 +456,6 @@ test("07 an author-supplied negative tabindex survives init and navigation", asy
   await goTo(page, id, 0);
   const afterReturning = await link.getAttribute("tabindex");
 
-  // BUG(4.0): Active slide setup overwrites author-supplied tabindex — remove test.fail() when fixed
-  test.fail();
   expect({ afterInit, afterReturning }).toEqual({
     afterInit: "-1",
     afterReturning: "-1",
@@ -548,8 +615,6 @@ test("11 dragging the inner carousel leaves its parent on the same slide", async
   expect(await current(page, inner)).toBe(1);
   const outerIndex = await current(page, outer);
 
-  // BUG(4.0): Inner drag events also navigate the outer carousel — remove test.fail() when fixed
-  test.fail();
   expect(outerIndex).toBe(0);
 });
 
@@ -561,8 +626,6 @@ test("12 selecting an inner slide leaves the outer carousel on the same slide", 
   expect(await current(page, inner)).toBe(1);
   const outerIndex = await current(page, outer);
 
-  // BUG(4.0): Outer focusOnSelect interprets the nested slide index as its own — remove test.fail() when fixed
-  test.fail();
   expect(outerIndex).toBe(0);
 });
 
@@ -886,6 +949,7 @@ test("20 focusOnChange autoplay does not scroll to an offscreen carousel", async
     autoplaySpeed: 200,
   });
   const before = await page.evaluate(() => {
+    document.querySelector<HTMLElement>("#outside")!.focus({ preventScroll: true });
     window.scrollTo(0, 1000);
     return window.scrollY;
   });
@@ -894,26 +958,39 @@ test("20 focusOnChange autoplay does not scroll to an offscreen carousel", async
   expect(await current(page, id)).toBe(1);
   const after = await page.evaluate(() => window.scrollY);
 
-  // BUG(4.0): Autoplay focuses the next slide and scrolls the page — remove test.fail() when fixed
-  test.fail();
   expect(after).toBe(before);
+  await expect(page.locator("#outside")).toBeFocused();
+  await goTo(page, id, 2);
+  await expect(page.locator(`${listSelector} .slick-current`)).toBeFocused();
+  expect(await page.evaluate(() => window.scrollY)).toBe(before);
 });
 
-test("21 Alt and Ctrl with ArrowRight do not navigate", async ({ page }) => {
+test("21 modified arrows and editable targets do not navigate", async ({ page }) => {
   await page.goto(fixture);
   const id = await mount(page, root, instant);
   const list = page.locator(listSelector);
-  await list.evaluate((element) => element.setAttribute("tabindex", "0"));
   await list.focus();
   await expect(list).toBeFocused();
-  await page.keyboard.press("Alt+ArrowRight");
-  const afterAlt = await current(page, id);
-  await page.keyboard.press("Control+ArrowRight");
-  const afterCtrl = await current(page, id);
+  for (const modifier of ["Alt", "Control", "Meta", "Shift"]) {
+    await page.keyboard.press(`${modifier}+ArrowRight`);
+    expect(await current(page, id)).toBe(0);
+  }
 
-  // BUG(4.0): Keyboard navigation handles arrow keys with Alt or Ctrl held — remove test.fail() when fixed
-  test.fail();
-  expect({ afterAlt, afterCtrl }).toEqual({ afterAlt: 0, afterCtrl: 0 });
+  const slide = page.locator("#carousel .slick-current");
+  await slide.evaluate((slide) => {
+    slide.insertAdjacentHTML("beforeend", `
+      <input><textarea></textarea><select><option>One</option></select>
+      <div contenteditable><span tabindex="-1">Editable text</span></div>
+    `);
+  });
+  for (const selector of ["input", "textarea", "select", "[contenteditable] span"]) {
+    await slide.locator(selector).focus();
+    await page.keyboard.press("ArrowRight");
+    expect(await current(page, id)).toBe(0);
+  }
+  await list.focus();
+  await list.dispatchEvent("keydown", { key: "ArrowRight", bubbles: true });
+  expect(await current(page, id)).toBe(1);
 });
 
 test("22 reduced motion completes navigation in the same tick without a transition", async ({
@@ -933,35 +1010,143 @@ test("22 reduced motion completes navigation in the same tick without a transiti
   await page.clock.runFor(300);
   expect(await readEvents(page, id)).toEqual(completion);
 
-  // BUG(4.0): Navigation still animates when reduced motion is requested — remove test.fail() when fixed
-  test.fail();
   expect({ transition, sameTick }).toEqual({
     transition: "",
     sameTick: completion,
   });
 });
 
-test("23 only hidden slides are inert before and after navigation", async ({
-  page,
-}) => {
-  await page.goto(fixture);
-  const id = await mount(page, root, { ...instant, infinite: false });
-  const inert = () =>
-    page
-      .locator(originalSlides)
-      .evaluateAll((slides) =>
-        slides.map((slide) => slide.hasAttribute("inert")),
-      );
-  const before = await inert();
-  await next(page, id);
-  const after = await inert();
+for (const useCSS of [true, false]) {
+  test(`22 a preference change settles ${useCSS ? "CSS" : "JS"} fade and adaptive height immediately`, async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    await pauseClock(page);
+    await page.goto(fixture);
+    await page.locator("#carousel > .panel").nth(2).evaluate((panel) => {
+      (panel as HTMLElement).style.height = "180.5px";
+    });
+    const id = await mount(page, root, {
+      rows: 0, speed: 300, fade: true, adaptiveHeight: true, useCSS, waitForAnimate: false,
+    });
+    await recordEvents(page, id, ["afterChange"]);
+    await next(page, id);
+    expect(await readEvents(page, id)).toEqual([]);
 
-  // BUG(4.0): Hidden slides have no inert attribute — remove test.fail() when fixed
-  test.fail();
-  expect({ before, after }).toEqual({
-    before: [false, true, true],
-    after: [true, false, true],
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await next(page, id);
+    const completions = [1, 2].map(currentSlide => ({ name: "afterChange", currentSlide }));
+    expect(await readEvents(page, id)).toEqual(completions);
+    const list = page.locator(listSelector);
+    await expect(list).toHaveCSS("height", "180.5px");
+    expect(await page.locator(originalSlides).evaluateAll(slides => slides.map(slide => {
+      return { opacity: getComputedStyle(slide).opacity, transition: slide.style.transition };
+    }))).toEqual(["0", "0", "1"].map(opacity => ({ opacity, transition: "" })));
+    await page.clock.runFor(600);
+    expect(await readEvents(page, id)).toEqual(completions);
   });
+}
+
+test("22 respectReducedMotion can be disabled", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await pauseClock(page);
+  await page.goto(fixture);
+  const id = await mount(page, root, { rows: 0, speed: 300, respectReducedMotion: false });
+  await recordEvents(page, id, ["afterChange"]);
+  await next(page, id);
+  expect(await readEvents(page, id)).toEqual([]);
+  await page.clock.runFor(300);
+  expect(await readEvents(page, id)).toEqual([{ name: "afterChange", currentSlide: 1 }]);
+});
+
+test("23 only visible originals keep authored tab order", async ({ page }) => {
+  await page.goto(fixture);
+  const content = [
+    '<a href="#outside">Link</a>',
+    '<area href="#outside" alt="Area">',
+    '<button tabindex="2">Button</button>',
+    '<input aria-label="Input">',
+    '<select aria-label="Select"></select>',
+    '<textarea aria-label="Textarea"></textarea>',
+    '<iframe title="Frame"></iframe>',
+    '<audio controls></audio>',
+    '<video controls></video>',
+    '<details><summary>Summary</summary></details>',
+    '<span tabindex="-1">Tab index</span>',
+    '<div contenteditable>Editable</div>',
+  ].join("");
+  const slides = page.locator("#carousel > .panel");
+  const original = await slides.evaluateAll((panels, markup) => {
+    for (const panel of panels) panel.innerHTML = markup;
+    return panels.map((panel) => panel.innerHTML);
+  }, content);
+  const id = await mount(page, root, instant);
+  const tabOrder = () => page.locator(originalSlides).evaluateAll((slides) =>
+    slides.map((slide) => [...slide.children].map((element) =>
+      (element.matches("details") ? element.firstElementChild! : element).getAttribute("tabindex"),
+    )),
+  );
+  const authored = [null, null, "2", null, null, null, null, null, null, null, "-1", null];
+  const excluded = authored.map(() => "-1");
+  expect(await tabOrder()).toEqual([authored, excluded, excluded]);
+  await next(page, id);
+  expect(await tabOrder()).toEqual([excluded, authored, excluded]);
+  const cloneTabOrder = await page.locator("#carousel .slick-cloned").evaluateAll((clones) =>
+    clones.map((slide) => [...slide.children].map((element) =>
+      (element.matches("details") ? element.firstElementChild! : element).getAttribute("tabindex"),
+    )),
+  );
+  expect(cloneTabOrder.length).toBeGreaterThan(0);
+  for (const tabOrder of cloneTabOrder) expect(tabOrder).toEqual(excluded);
+  await expect(page.locator(originalSlides).nth(0)).toHaveAttribute("aria-hidden", "true");
+  await expect(page.locator(originalSlides).nth(1)).toHaveAttribute("aria-hidden", "false");
+  await destroy(page, id);
+  expect(await slides.evaluateAll((panels) => panels.map((panel) => panel.innerHTML))).toEqual(original);
+});
+
+test("23 a link in a non-active center-mode peek remains clickable", async ({ page }) => {
+  await page.goto(fixture);
+  await page.locator("#carousel > .panel").nth(1).evaluate((panel) => {
+    panel.innerHTML = '<a href="#outside" style="display: block">Peeking link</a>';
+    panel.querySelector("a")!.addEventListener("click", (event) => {
+      event.preventDefault();
+      panel.setAttribute("data-link-clicked", "true");
+    });
+  });
+  const id = await mount(page, root, {
+    ...instant, centerMode: true, centerPadding: "100px", infinite: false, focusOnSelect: true,
+  });
+  const peek = page.locator(originalSlides).nth(1);
+  const link = peek.locator("a");
+  await expect(peek).toHaveAttribute("aria-hidden", "true");
+  await expect(link).toHaveAttribute("tabindex", "-1");
+  await link.click({ position: { x: 10, y: 8 } });
+  await expect(peek).toHaveAttribute("data-link-clicked", "true");
+  expect(await current(page, id)).toBe(1);
+});
+
+test("23 a hidden parent slide also suppresses a nested carousel's tab stops", async ({ page }) => {
+  await page.goto(fixture);
+  await page.locator("#carousel > .panel").nth(1).evaluate((panel) => {
+    panel.innerHTML = '<div id="inner"><div><button>One</button></div><div><button tabindex="2">Two</button></div></div>';
+  });
+  const outer = await mount(page, root, { ...instant, infinite: false });
+  const inner = await mount(page, "#inner", { ...instant, infinite: false, dots: true });
+  const innerRoot = page.locator("#inner");
+  const buttons = innerRoot.locator(".slick-slide button");
+  const tabs = innerRoot.locator('.slick-dots [role="tab"]');
+  const tabIndexes = () => innerRoot.locator("button").evaluateAll(buttons =>
+    buttons.map(button => button.getAttribute("tabindex")),
+  );
+  expect(await tabIndexes()).toEqual(Array(6).fill("-1"));
+  await next(page, inner);
+  expect(await tabIndexes()).toEqual(Array(6).fill("-1"));
+
+  await next(page, outer);
+  await expect(buttons.nth(0)).toHaveAttribute("tabindex", "-1");
+  await expect(buttons.nth(1)).toHaveAttribute("tabindex", "2");
+  await expect(tabs.nth(1)).toHaveAttribute("tabindex", "0");
+  await destroy(page, outer);
+  await destroy(page, inner);
+  expect(await tabIndexes()).toEqual([null, "2"]);
 });
 
 test("24 the list only has the dragging class while a mouse drag is held", async ({
@@ -980,8 +1165,6 @@ test("24 the list only has the dragging class while a mouse drag is held", async
   const after = await dragging();
   expect(await current(page, id)).toBe(1);
 
-  // BUG(4.0): The list never gets the dragging class during a drag — remove test.fail() when fixed
-  test.fail();
   expect({ before, during, after }).toEqual({
     before: false,
     during: true,

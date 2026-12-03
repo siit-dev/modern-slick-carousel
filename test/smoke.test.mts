@@ -283,21 +283,8 @@ for (let index = 1; index <= 4; index += 1) {
 }
 dom.window.document.body.appendChild(responsive);
 
-let responsiveWidth = 640;
-responsive.getBoundingClientRect = () =>
-  ({
-    width: responsiveWidth,
-    height: 120,
-    top: 0,
-    left: 0,
-    right: responsiveWidth,
-    bottom: 120,
-    x: 0,
-    y: 0,
-    toJSON() {
-      return this;
-    },
-  }) as DOMRect;
+// JSDOM has no layout engine, but resolves explicit pixel widths.
+responsive.style.width = "640px";
 
 const responsiveSlick = new Slick(responsive, {
   slidesToShow: 3,
@@ -317,7 +304,7 @@ assert.equal(
 );
 const breakpoints: Array<number | null> = [];
 responsiveSlick.on("breakpoint", (_event, _slick, breakpoint) => breakpoints.push(breakpoint));
-responsiveWidth = 480;
+responsive.style.width = "480px";
 dom.window.dispatchEvent(new dom.window.Event("orientationchange"));
 assert.equal(
   breakpoints.at(-1),
@@ -330,7 +317,7 @@ assert.equal(
   "responsive settings apply when slider width shrinks",
 );
 
-responsiveWidth = 640;
+responsive.style.width = "640px";
 dom.window.dispatchEvent(new dom.window.Event("orientationchange"));
 assert.equal(
   breakpoints.at(-1),
@@ -356,21 +343,7 @@ for (let index = 1; index <= 4; index += 1) {
 }
 dom.window.document.body.appendChild(unslickable);
 
-let unslickableWidth = 800;
-unslickable.getBoundingClientRect = () =>
-  ({
-    width: unslickableWidth,
-    height: 120,
-    top: 0,
-    left: 0,
-    right: unslickableWidth,
-    bottom: 120,
-    x: 0,
-    y: 0,
-    toJSON() {
-      return this;
-    },
-  }) as DOMRect;
+unslickable.style.width = "800px";
 
 let unslickEventFired = false;
 let unslickEventBreakpoint: number | null = null;
@@ -402,7 +375,7 @@ assert.ok(
 );
 
 // shrink below breakpoint → unslick fires
-unslickableWidth = 480;
+unslickable.style.width = "480px";
 dom.window.dispatchEvent(new dom.window.Event("orientationchange"));
 
 assert.equal(

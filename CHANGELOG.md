@@ -43,6 +43,24 @@ This project follows [Semantic Versioning](https://semver.org/).
   element and deliver `afterChange` events in navigation order.
 - Reuse in-flight lazy image requests across refreshes and ignore stale build
   callbacks.
+- Measure fractional layout widths and heights independently of CSS transforms.
+- Keep keyboard focus in the carousel when a slide hides it. Use the current
+  slide or the list without scrolling, and show a customizable list focus outline.
+- Use standard arrow key names, ignoring modifiers and editable controls while
+  preserving RTL and nested keyboard navigation.
+- Generate unique pagination IDs, link dots and panels during initialization
+  and rebuilds, and preserve authored slide IDs.
+- Remove hidden slide descendants and clones from the tab order while preserving
+  pointer interaction. Restore authored `tabindex` values when slides become
+  visible and on destroy.
+- Prevent `focusOnChange` from scrolling and let autoplay move focus only when
+  it is already inside the carousel.
+- Honor the reduced-motion preference for slide, fade and adaptive-height
+  animations by default through `respectReducedMotion`.
+- Use Pointer Events with capture for mouse, touch and pen. Allow native vertical
+  scrolling in horizontal layouts and horizontal scrolling in vertical layouts.
+  Suppress clicks after dragging and apply the dragging styles to the list. Keep
+  drag, swipe and `focusOnSelect` in the owning carousel.
 
 ## 3.0.0 — 2026-12-02
 
