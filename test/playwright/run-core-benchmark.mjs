@@ -134,7 +134,6 @@ async function main() {
 
     const sizeMetrics = [
       readSizeMetrics("dist/modern-slick.js"),
-      readSizeMetrics("dist/full.js"),
       readSizeMetrics("dist/jquery.js"),
     ];
 

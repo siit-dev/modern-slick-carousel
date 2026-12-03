@@ -1,4 +1,4 @@
-import Slick from "../dist/full.js";
+import Slick from "../dist/modern-slick.js";
 
 const events = [
   "init",
@@ -106,7 +106,7 @@ export function initDemo(root = document, SlickCtor = Slick) {
 
   appendLog(
     root,
-    "All carousels initialised — full ESM build, no jQuery on the page.",
+    "All carousels initialised — native ESM build, no jQuery on the page.",
   );
 }
 

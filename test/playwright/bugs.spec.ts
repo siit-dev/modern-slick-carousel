@@ -303,7 +303,7 @@ test("08 replacing an external arrow releases its listener and Slick attributes"
   await page.locator("#new-next").click();
   expect(await current(page, id)).toBe(1);
 
-  // BUG(4.0): Replacing an external arrow leaves the previously bound button active — remove test.fail() when fixed
+  // BUG(4.0): Replacing an external arrow leaves Slick attributes on the previous button.
   test.fail();
   expect({ afterOldClick, oldState }).toEqual({
     afterOldClick: 0,
@@ -389,8 +389,6 @@ test("10 images in added slides have native dragstart canceled", async ({
   );
   const addedDragPrevented = await dragPrevented("#added-image");
 
-  // BUG(4.0): Added slides miss the native dragstart guard — remove test.fail() when fixed
-  test.fail();
   expect(addedDragPrevented).toBe(true);
 });
 
@@ -639,7 +637,7 @@ for (const status of [200, 404]) {
       page,
       `<div class="carousel"><div><img data-lazy="${imagePath}" alt=""></div><div>B</div></div>`,
       { ...instant, infinite: false, lazyLoad: "ondemand" },
-      { entry: "full", events: ["lazyLoaded", "lazyLoadError"] },
+      { events: ["lazyLoaded", "lazyLoadError"] },
     );
     const pending = await request;
     try {
@@ -656,8 +654,6 @@ for (const status of [200, 404]) {
     );
     const events = await readEvents(page, id);
 
-    // BUG(4.0): A pending lazy loader still emits after its carousel is destroyed — remove test.fail() when fixed
-    test.fail();
     expect(events).toEqual([]);
   });
 }
@@ -689,7 +685,7 @@ test("19 a breakpoint refresh makes only one request per pending lazy image URL"
       lazyLoad: "progressive",
       responsive: [{ breakpoint: 900, settings: { slidesToShow: 2 } }],
     },
-    { entry: "full", events: ["breakpoint"] },
+    { events: ["breakpoint"] },
   );
   try {
     await request;

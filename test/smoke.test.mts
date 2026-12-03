@@ -8,7 +8,7 @@
  *   3. Public methods (next, prev, slickGoTo, getOption, setOption) work.
  *   4. Events fire with the legacy `(event, slick, ...args)` signature.
  *   5. The jQuery adapter only registers from the optional jquery entry.
- *   6. The full build retains lazyLoad support.
+ *   6. The core build supports lazyLoad.
  *   7. destroy() restores the original DOM.
  */
 
@@ -41,6 +41,7 @@ const dom = new JSDOM(
 (globalThis as any).Event = dom.window.Event;
 (globalThis as any).CustomEvent = dom.window.CustomEvent;
 (globalThis as any).DocumentFragment = dom.window.DocumentFragment;
+(globalThis as any).AbortController = dom.window.AbortController;
 (globalThis as any).getComputedStyle = dom.window.getComputedStyle;
 Object.defineProperty(globalThis, "navigator", {
   configurable: true,
@@ -124,7 +125,7 @@ const dataSlick = new Slick(dataSlickEl, {
   waitForAnimate: false,
 });
 assert.equal(
-  dataSlick.options.slidesToShow,
+  dataSlick.getOption("slidesToShow"),
   3,
   "data-slick attribute overrides the JS settings object",
 );
@@ -310,32 +311,34 @@ const responsiveSlick = new Slick(responsive, {
 });
 
 assert.equal(
-  responsiveSlick.options.slidesToShow,
+  responsiveSlick.getOption("slidesToShow"),
   3,
   "responsive base settings are active above breakpoint",
 );
+const breakpoints: Array<number | null> = [];
+responsiveSlick.on("breakpoint", (_event, _slick, breakpoint) => breakpoints.push(breakpoint));
 responsiveWidth = 480;
-responsiveSlick.checkResponsive(false, true);
+dom.window.dispatchEvent(new dom.window.Event("orientationchange"));
 assert.equal(
-  responsiveSlick.activeBreakpoint,
+  breakpoints.at(-1),
   500,
   "responsive slider breakpoint activates below threshold",
 );
 assert.equal(
-  responsiveSlick.options.slidesToShow,
+  responsiveSlick.getOption("slidesToShow"),
   1,
   "responsive settings apply when slider width shrinks",
 );
 
 responsiveWidth = 640;
-responsiveSlick.checkResponsive(false, true);
+dom.window.dispatchEvent(new dom.window.Event("orientationchange"));
 assert.equal(
-  responsiveSlick.activeBreakpoint,
+  breakpoints.at(-1),
   null,
   "responsive breakpoint clears when slider width grows again",
 );
 assert.equal(
-  responsiveSlick.options.slidesToShow,
+  responsiveSlick.getOption("slidesToShow"),
   3,
   "responsive settings reset to original when width grows",
 );
@@ -400,7 +403,7 @@ assert.ok(
 
 // shrink below breakpoint → unslick fires
 unslickableWidth = 480;
-unslickableSlick.checkResponsive(false, true);
+dom.window.dispatchEvent(new dom.window.Event("orientationchange"));
 
 assert.equal(
   unslickableSlick.unslicked,
@@ -534,13 +537,6 @@ assert.equal(
   "$.fn.slick is not auto-registered by the core bundle",
 );
 
-const fullBundle = await import(
-  pathToFileURL(path.resolve(__dirname, "../dist/full.js")).href
-);
-const FullSlick = fullBundle.default || fullBundle.Slick;
-assert.equal(Object.getPrototypeOf(FullSlick), Slick, "full extends the shared core class");
-assert.equal(jq.fn.slick, undefined, "full does not register the jQuery plugin");
-
 await import(
   pathToFileURL(path.resolve(__dirname, "../dist/jquery.js")).href + "?v=2"
 );
@@ -586,7 +582,7 @@ assert.equal(
 );
 console.log("  ✓ $.fn.slick adapter works (init + methods + event args)");
 
-// --- Test 7: full bundle retains lazyLoad ------------------------------
+// --- Test 7: core bundle lazyLoad ------------------------------
 const originalCreateElement = dom.window.document.createElement.bind(
   dom.window.document,
 );
@@ -626,32 +622,31 @@ lazyEl.addEventListener("lazyLoaded", (event: any) => {
   lazyLoadedSource = event.detail?.[2] || "";
 });
 
-const fullSlick = new FullSlick(lazyEl, {
+const lazySlick = new Slick(lazyEl, {
   lazyLoad: "ondemand",
   infinite: true,
   speed: 0,
   waitForAnimate: false,
 });
-assert.equal(FullSlick.getInstance(lazyEl), fullSlick);
-assert.equal(Slick.getInstance(lazyEl), fullSlick);
+assert.equal(Slick.getInstance(lazyEl), lazySlick);
 
 await new Promise((r) => dom.window.setTimeout(r, 400));
 
 assert.match(
   lazyLoadedSource,
   /^https:\/\/example\.com\/lazy-[123]\.png$/,
-  "full build emits lazyLoaded",
+  "core build emits lazyLoaded",
 );
 const loadedLazyImage = lazyEl.querySelector("img[src]");
-assert.ok(loadedLazyImage, "full build loads lazy image sources");
+assert.ok(loadedLazyImage, "core build loads lazy image sources");
 assert.equal(
   loadedLazyImage?.hasAttribute("data-lazy"),
   false,
-  "full build clears lazy attributes after load",
+  "core build clears lazy attributes after load",
 );
-fullSlick.destroy();
+lazySlick.destroy();
 (dom.window.document as any).createElement = originalCreateElement;
-console.log("  ✓ full bundle lazyLoad path works");
+console.log("  ✓ core bundle lazyLoad path works");
 
 // --- Compatibility regressions ----------------------------------------
 function makeCarousel(count: number): HTMLElement {
@@ -669,7 +664,7 @@ const shortCenter = makeCarousel(2);
 const shortSlick = new Slick(shortCenter, {
   rows: 0, centerMode: true, slidesToShow: 3, speed: 0,
 });
-assert.equal(shortSlick.options.slidesToShow, 3);
+assert.equal(shortSlick.getOption("slidesToShow"), 3);
 assert.equal(shortCenter.querySelectorAll(".slick-active").length, 2);
 assert.equal(shortCenter.querySelectorAll('[aria-hidden="true"]').length, 0);
 shortSlick.destroy();
@@ -705,7 +700,6 @@ const immediatelyUnslicked = new Slick(responsiveRoot, {
 });
 assert.equal(immediatelyUnslicked.unslicked, true);
 assert.equal(Slick.getInstance(responsiveRoot), undefined);
-assert.equal(immediatelyUnslicked.autoPlayTimer, null);
 assert.deepEqual(Array.from(responsiveRoot.children), originalChildren);
 assert.equal(originalChildren[0].getAttribute("style"), "color: red");
 
@@ -716,7 +710,6 @@ const outerSlick = new Slick(outer, { rows: 0, infinite: false, speed: 0 });
 const nestedSlick = new Slick(nested, { rows: 0, infinite: true, speed: 0 });
 assert.equal(Slick.getInstance(outer), outerSlick);
 assert.equal(Slick.getInstance(nested), nestedSlick);
-assert.equal(FullSlick.getInstance(outer), undefined);
 const nestedClones = nested.querySelectorAll(".slick-cloned").length;
 outerSlick.slickNext();
 outerSlick.destroy();
@@ -727,7 +720,7 @@ nestedSlick.destroy();
 const replacementSlick = new Slick(outer, { rows: 0, speed: 0 });
 assert.notEqual(replacementSlick, outerSlick);
 assert.equal(Slick.getInstance(outer), replacementSlick);
-replacementSlick.refresh(true);
+replacementSlick.refresh();
 assert.equal(Slick.getInstance(outer), replacementSlick);
 replacementSlick.unslick();
 assert.equal(Slick.getInstance(outer), undefined);
@@ -769,12 +762,13 @@ assert.equal((refreshRoot as any).slick, undefined);
 
 const zeroCountRoot = makeCarousel(3);
 const zeroCountSlick = new Slick(zeroCountRoot, { rows: 0, speed: 0, slidesToShow: 0, slidesToScroll: 0 });
-assert.ok(zeroCountSlick.getNavigableIndexes().length > 0, "non-positive slide counts do not hang navigation");
+zeroCountSlick.goTo(1, true);
+assert.equal(zeroCountSlick.currentSlide, 1, "non-positive slide counts do not hang navigation");
 zeroCountSlick.destroy();
 
 const zeroDotsRoot = makeCarousel(4);
 const zeroDotsSlick = new Slick(zeroDotsRoot, { rows: 0, speed: 0, dots: true, slidesToShow: 0, infinite: true });
-assert.ok(zeroDotsSlick.getDotCount() >= 0, "dots with a zero slidesToShow do not hang");
+assert.ok(zeroDotsRoot.querySelector(".slick-dots > li"), "dots render with a zero slidesToShow");
 zeroDotsSlick.destroy();
 
 const zeroBreakpointRoot = makeCarousel(4);
@@ -784,7 +778,18 @@ const zeroBreakpointSlick = new Slick(zeroBreakpointRoot, {
 });
 zeroBreakpointSlick.setOption("slidesToShow", 2, true);
 zeroBreakpointSlick.setOption("slidesToShow", 2, true);
-assert.deepEqual(zeroBreakpointSlick.breakpoints, [0, 99999], "reinit does not duplicate a 0 breakpoint");
+assert.equal(zeroBreakpointSlick.getOption("slidesToShow"), 2, "reinit retains the 0 breakpoint");
+const originalWindowWidth = dom.window.innerWidth;
+try {
+  Object.defineProperty(dom.window, "innerWidth", { value: 100000, configurable: true });
+  dom.window.dispatchEvent(new dom.window.Event("orientationchange"));
+  assert.equal(zeroBreakpointSlick.getOption("slidesToShow"), 3, "switches to the larger breakpoint");
+  Object.defineProperty(dom.window, "innerWidth", { value: originalWindowWidth, configurable: true });
+  dom.window.dispatchEvent(new dom.window.Event("orientationchange"));
+  assert.equal(zeroBreakpointSlick.getOption("slidesToShow"), 2, "switches back to the 0 breakpoint");
+} finally {
+  Object.defineProperty(dom.window, "innerWidth", { value: originalWindowWidth, configurable: true });
+}
 zeroBreakpointSlick.destroy();
 
 const handlerOuter = makeCarousel(2);

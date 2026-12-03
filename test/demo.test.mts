@@ -1,6 +1,6 @@
 /**
  * Verifies the demo page (`demo/index.html`) loads and initialises every
- * carousel using the ESM full build with no jQuery on the page.
+ * carousel using the native ESM build with no jQuery on the page.
  */
 
 import { JSDOM } from "jsdom";
@@ -31,6 +31,7 @@ const dom = new JSDOM(
 (globalThis as any).Event = dom.window.Event;
 (globalThis as any).CustomEvent = dom.window.CustomEvent;
 (globalThis as any).DocumentFragment = dom.window.DocumentFragment;
+(globalThis as any).AbortController = dom.window.AbortController;
 (globalThis as any).getComputedStyle = dom.window.getComputedStyle;
 Object.defineProperty(globalThis, "navigator", {
   configurable: true,

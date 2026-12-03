@@ -146,7 +146,7 @@ test("clone cleanup runs once per clone on rebuild and destroy", async ({ page }
     slick.setOption("slidesToShow", 2, true);
     const afterSetOption = verify(beforeSetOption);
     const beforeRefresh = [...created];
-    slick.refresh(true);
+    slick.refresh();
     const afterRefresh = verify(beforeRefresh);
     slick.destroy();
     slick.destroy();

@@ -1,4 +1,4 @@
-import { Slick } from "./full";
+import { Slick } from "./slick";
 import type { JQuerySlickInstance, JQuerySlickOptions } from "./slick";
 
 export {
@@ -14,7 +14,7 @@ export {
   type SlickTarget,
   type SlickInstance,
 } from "./slick";
-export { Slick } from "./full";
+export { Slick } from "./slick";
 
 declare global {
   interface JQuery<TElement = HTMLElement> {
@@ -85,7 +85,7 @@ function registerJQueryEventCompat(jq: JQueryHost): void {
         const nativeArgs: unknown[] = extras.length === 0 && isSlickEvent &&
           Array.isArray(detail) ? [...detail] : extras;
 
-        // The bridge, not the native full build, exposes jQuery image objects.
+        // The bridge exposes lazy image arguments as jQuery collections.
         if (isSlickEvent && (eventName === "lazyLoaded" || eventName === "lazyLoadError")) {
           if (nativeArgs[1] instanceof Element) nativeArgs[1] = jq(nativeArgs[1]);
         }

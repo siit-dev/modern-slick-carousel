@@ -366,7 +366,7 @@ test("prevArrow and nextArrow accept and bind existing elements", async ({
 });
 
 for (const lazyLoad of ["ondemand", "anticipated", "progressive"] as const) {
-  test(`full build lazy loading with ${lazyLoad}`, async ({ page }) => {
+  test(`core lazy loading with ${lazyLoad}`, async ({ page }) => {
     await page.goto(fixture);
     const requested = new Set<string>();
     await page.route("**/carousel-image-*.png", (route) => {
@@ -384,7 +384,6 @@ for (const lazyLoad of ["ondemand", "anticipated", "progressive"] as const) {
       `<div id="lazy" class="carousel">${[a, b, c, d].map((src) => `<div class="panel"><img data-lazy="${src}" alt=""></div>`).join("")}</div>`,
       { ...instant, lazyLoad, infinite: false },
       {
-        entry: "full",
         events: ["lazyLoaded", "lazyLoadError", "allImagesLoaded"],
       },
     );

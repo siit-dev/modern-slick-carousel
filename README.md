@@ -7,7 +7,7 @@ and incorporating relevant fixes from Slick 2.0.1.
 
 This is a migration target, **not a drop-in replacement** for the original
 jQuery plugin. The native API below is the supported integration surface.
-Internal collection fields and implementation methods are not a public DOM API.
+Use the getters and documented methods to inspect and control an instance.
 
 ## Install
 
@@ -15,14 +15,20 @@ Internal collection fields and implementation methods are not a public DOM API.
 npm install @smartimpact-it/modern-slick-carousel
 ```
 
-The package publishes ES modules and TypeScript declarations for modern
-browsers (ES2020). The optional jQuery bridge uses a separately supplied jQuery.
+The package publishes ES2022 modules and TypeScript declarations. The minimum
+browser versions are Chrome 88, Firefox 90 and Safari 15.4. The optional jQuery
+bridge uses a separately supplied jQuery.
+
+| Runtime feature | Chrome | Firefox | Safari |
+| --- | --- | --- | --- |
+| `Element.replaceChildren()` | 86 | 78 | 14 |
+| Native private class fields and methods | 84 | 90 | 15 |
+| `AbortSignal` in `addEventListener()` | 88 | 86 | 15.4 |
 
 | Entry point | Purpose |
 | --- | --- |
-| `@smartimpact-it/modern-slick-carousel` | Native core; use this for new integrations. |
-| `@smartimpact-it/modern-slick-carousel/full` | Native core plus legacy Slick image lazy-loading. |
-| `@smartimpact-it/modern-slick-carousel/jquery` | Optional transitional jQuery plugin bridge, using the full build. |
+| `@smartimpact-it/modern-slick-carousel` | Native carousel with image lazy-loading. |
+| `@smartimpact-it/modern-slick-carousel/jquery` | Optional transitional jQuery plugin bridge. |
 
 Import `slick.css` for layout and optionally `slick-theme.css` for the default
 arrow and dot presentation. The package ships the CSS, not the upstream
@@ -156,7 +162,7 @@ All options are optional when constructing an instance. Defaults below reflect
 | `useTransform` | `true` | Use transforms for track movement; false animates left/top. |
 | `waitForAnimate` | `true` | Ignore navigation while an animation is in progress. |
 | `zIndex` | `1000` | Fade-slide stacking order. |
-| `lazyLoad` | `"ondemand"` | Full build only: `"ondemand"`, `"anticipated"` or `"progressive"`. |
+| `lazyLoad` | `"ondemand"` | `"ondemand"`, `"anticipated"` or `"progressive"`. |
 | `onClone` | Not set | Native clone initialization callback; may return a cleanup function. |
 
 In center mode, when all slides fit, fixed-width horizontal slides divide the
@@ -208,13 +214,12 @@ component cannot safely be duplicated.
 
 ### Legacy image lazy-loading
 
-The lean core deliberately omits Slick's `data-lazy` loader. Prefer standard
-browser image loading for new integrations. To keep legacy Slick behavior,
-import the full entry and use `data-lazy` (optionally `data-srcset` and
-`data-sizes`):
+Image lazy-loading is part of the main entry. Replace imports from the removed
+`./full` entry with imports from the package root. Use `data-lazy` and the
+optional `data-srcset` and `data-sizes` attributes to supply image sources.
 
 ```ts
-import Slick from "@smartimpact-it/modern-slick-carousel/full";
+import Slick from "@smartimpact-it/modern-slick-carousel";
 
 const slick = new Slick(element, {
   rows: 0,
@@ -222,13 +227,13 @@ const slick = new Slick(element, {
 });
 ```
 
-The native full entry emits image elements, not jQuery collections, in its
-lazy-load events.
+Native lazy-load events include the image element.
 
 ## Methods and properties
 
-Indices are zero-based. The familiar `slick*` method names and the shorter
-native aliases below are supported.
+Indices are zero-based. The familiar `slick*` method names and their shorter
+native aliases are listed below. Instance state is available through read-only
+getters. Use `getOption()` and `setOption()` to read and update options.
 
 | Native method / property | Slick alias | Behavior |
 | --- | --- | --- |
@@ -246,14 +251,17 @@ native aliases below are supported.
 | `setOption(key, value, refresh?)` | `slickSetOption(...)` | Set a typed option. |
 | `setOption(options, refresh?)` | `slickSetOption(...)` | Set several options. |
 | `setPosition()` | Same | Recalculate dimensions and position. |
+| `refresh()` | — | Rebuild the carousel with its current options. |
 | `getSlick()` | Same | Return the instance. |
-| `Slick.getInstance(root)` | — | Look up the live instance on that root, or return `undefined`. Available on both the core and full builds. |
+| `Slick.getInstance(root)` | — | Look up the live instance on that root, or return `undefined`. |
 | `destroy()` | — | Tear down the carousel. |
 | `unslick()` | Same | Emit unslick and tear down the carousel. |
 | `getOriginalSlide(slide)` | — | Resolve a loop clone to its original slide. |
 | `element` | — | Root DOM element. |
 | `slides` | — | Read-only snapshot of original managed slides. |
 | `slideCount` | — | Count of currently managed original slides. |
+| `currentSlide` | — | Current slide index. |
+| `animating` | — | Whether a slide transition is active. |
 | `unslicked` | — | Whether the instance has been destroyed. |
 
 Add/remove return false for invalid indices; successful calls do not return a
@@ -287,8 +295,8 @@ arguments. `SlickEventMap` defines the payload tuples in TypeScript.
 | `beforeChange` | `[slick, currentSlide, nextSlide]` |
 | `afterChange` | `[slick, currentSlide]` |
 | `swipe`, `edge` | `[slick, direction]` |
-| `lazyLoaded`, `lazyLoadError` | `[slick, HTMLImageElement, source]` (full only) |
-| `allImagesLoaded` | `[slick]` (full, progressive mode) |
+| `lazyLoaded`, `lazyLoadError` | `[slick, HTMLImageElement, source]` |
+| `allImagesLoaded` | `[slick]` (progressive mode) |
 
 Register native listeners before construction to receive synchronous
 initialization events. Because events bubble, check their target when nesting
@@ -382,8 +390,8 @@ registerJQueryPlugin($);
 $(".carousel").slick({ slidesToShow: 2 });
 ```
 
-The bridge uses the full build and can also register automatically against a
-global jQuery. It does not replace an existing `$.fn.slick` by default.
+The bridge uses the main carousel class and can register automatically against
+a global jQuery. It does not replace an existing `$.fn.slick` by default.
 For a lazy-loader placeholder, explicitly use
 `registerJQueryPlugin($, { replaceExisting: true })` before marking the module
 loaded. Never use that option to replace a live upstream carousel.
@@ -400,6 +408,7 @@ npm run test:types
 npm test
 npx playwright install chromium firefox webkit
 npm run test:playwright
+npm run size
 ```
 
 Type checking uses full strict mode. The build emits ES modules and declaration

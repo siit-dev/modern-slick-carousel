@@ -1,11 +1,10 @@
-// Keep the Slick 3.x constructor, method calls and event tuples here so the
+// Keep the Slick constructor, method calls and event tuples here so the
 // 4.0 API migration can update this adapter without rewriting the browser tests.
 import type { Locator, Page } from "@playwright/test";
 import type Slick from "../../dist/modern-slick.js";
 import type { SlickEventMap, SlickOptions } from "../../dist/modern-slick.js";
 import { installResourceTracker } from "./resource-tracker";
 
-type Entry = "core" | "full";
 type Handle = number;
 type EventName = keyof SlickEventMap;
 type ElementRef = { element: string };
@@ -93,8 +92,8 @@ function createHarness(elementOptions: readonly ElementOption[]) {
     }
   }
 
-  async function load(entry: Entry): Promise<typeof Slick> {
-    const path = entry === "full" ? "/dist/full.js" : "/dist/modern-slick.js";
+  async function load(): Promise<typeof Slick> {
+    const path = "/dist/modern-slick.js";
     return (await import(path)).default;
   }
 
@@ -102,10 +101,9 @@ function createHarness(elementOptions: readonly ElementOption[]) {
     async mount(
       target: string,
       options: MountOptions,
-      entry: Entry,
       events: EventName[],
     ) {
-      const Constructor = await load(entry);
+      const Constructor = await load();
       if (target.trimStart().startsWith("<")) {
         const fixture = document.createElement("template");
         fixture.innerHTML = target.trim();
@@ -148,8 +146,8 @@ function createHarness(elementOptions: readonly ElementOption[]) {
       window.__slicks.set(id, { instance, ...log });
       return id;
     },
-    async hasInstance(target: string, entry: Entry) {
-      const Constructor = await load(entry);
+    async hasInstance(target: string) {
+      const Constructor = await load();
       return (
         Constructor.getInstance(document.querySelector(target)) !== undefined
       );
@@ -183,23 +181,20 @@ export async function mount(
   page: Page,
   fixtureHtmlOrSelector: string,
   options: MountOptions = {},
-  { entry = "core", events = [] }: { entry?: Entry; events?: EventName[] } = {},
+  { events = [] }: { events?: EventName[] } = {},
 ): Promise<Handle> {
   await page.evaluate(
     `void (window.__slickTest ??= (${createHarness})(${JSON.stringify(elementOptions)}))`,
   );
   return page.evaluate(
-    ({ target, options, entry, events }) =>
-      window.__slickTest.mount(target, options, entry, events),
-    { target: fixtureHtmlOrSelector, options, entry, events },
+    ({ target, options, events }) =>
+      window.__slickTest.mount(target, options, events),
+    { target: fixtureHtmlOrSelector, options, events },
   );
 }
 
-export function hasInstance(page: Page, target: string, entry: Entry = "core") {
-  return page.evaluate(
-    ({ target, entry }) => window.__slickTest.hasInstance(target, entry),
-    { target, entry },
-  );
+export function hasInstance(page: Page, target: string) {
+  return page.evaluate((target) => window.__slickTest.hasInstance(target), target);
 }
 
 export function current(page: Page, id: Handle) {

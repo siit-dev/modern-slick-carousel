@@ -3,6 +3,19 @@
 All notable changes to `@smartimpact-it/modern-slick-carousel` are documented here.
 This project follows [Semantic Versioning](https://semver.org/).
 
+## 4.0.0 (unreleased)
+
+### Breaking changes
+
+- The `./full` entry was removed. Import from the package root for native
+  image lazy-loading. The optional `./jquery` bridge uses the same class.
+- Instance internals are private. Read state through `element`, `slides`,
+  `slideCount`, `currentSlide`, `animating` and `unslicked`. Use `getOption()`
+  and `setOption()` for options. Call `refresh()` and `destroy()` without
+  internal lifecycle flags.
+- ES2022 output requires Chrome 88, Firefox 90 or Safari 15.4 and later.
+  See the browser requirements in the README.
+
 ## 3.0.0 — 2026-12-02
 
 First release under the new package name **`@smartimpact-it/modern-slick-carousel`**.

@@ -1,6 +1,6 @@
 {
   "name": "@smartimpact-it/modern-slick-carousel",
-  "version": "3.0.0",
+  "version": "4.0.0-alpha.0",
   "description": "Modern, jQuery-free TypeScript port of slick-carousel — the last carousel you'll ever need.",
   "homepage": "https://github.com/siit-dev/modern-slick-carousel#readme",
   "repository": {
@@ -56,6 +56,7 @@
     "benchmark:core": "npm run build && node test/playwright/run-core-benchmark.mjs",
     "typecheck": "tsc --noEmit",
     "test:types": "tsc -p test/tsconfig.types.json",
+    "size": "node scripts/size.mjs",
     "dev": "tsup --watch",
     "pretest": "npm run build",
     "test": "tsx test/smoke.test.mts && tsx test/demo.test.mts",
@@ -70,6 +71,7 @@
   ],
   "files": [
     "dist",
+    "CHANGELOG.md",
     "slick/slick.css",
     "slick/slick-theme.css"
   ],
@@ -77,10 +79,6 @@
     ".": {
       "types": "./dist/modern-slick.d.ts",
       "default": "./dist/modern-slick.js"
-    },
-    "./full": {
-      "types": "./dist/full.d.ts",
-      "default": "./dist/full.js"
     },
     "./jquery": {
       "types": "./dist/jquery.d.ts",

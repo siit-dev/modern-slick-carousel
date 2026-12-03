@@ -232,12 +232,12 @@ for (const { initialCount, infinite } of [
         const list = root.querySelector<HTMLElement>(".slick-list")!;
         const { left, right } = list.getBoundingClientRect();
         const style = getComputedStyle(list);
-        const contentLeft = left + parseFloat(style.paddingLeft);
-        const contentRight = right - parseFloat(style.paddingRight);
+        const contentLeft = left + parseFloat(style.borderLeftWidth) + parseFloat(style.paddingLeft);
+        const contentRight = right - parseFloat(style.borderRightWidth) - parseFloat(style.paddingRight);
         const slides = root.querySelectorAll(".slick-slide:not(.slick-cloned)");
         const rects = Array.from(slides, slide => slide.getBoundingClientRect());
         return {
-          listWidth: contentRight - contentLeft,
+          contentWidth: contentRight - contentLeft,
           widths: rects.map(rect => rect.width),
           leadingGap: rects[0].left - contentLeft,
           trailingGap: contentRight - rects[rects.length - 1].right,
@@ -259,7 +259,7 @@ for (const { initialCount, infinite } of [
       expect(state.widths).toHaveLength(count);
       expect(state.option).toBe(3);
       for (const width of state.widths) {
-        expect(Math.abs(width - state.listWidth / Math.min(count, 3))).toBeLessThanOrEqual(1);
+        expect(Math.abs(width - state.contentWidth / Math.min(count, 3))).toBeLessThanOrEqual(1);
       }
       expect(state.inlineHeight).toBe(count === 1 ? "60px" : "");
       if (count <= 3) {

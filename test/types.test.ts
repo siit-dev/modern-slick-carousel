@@ -1,7 +1,6 @@
 // Compile-only tests against the published declaration files.
 import Slick, { type SlickOptions, type SlickEventMap } from "../dist/modern-slick";
-import FullSlick from "../dist/full";
-import { registerJQueryPlugin } from "../dist/jquery";
+import JQuerySlick, { registerJQueryPlugin } from "../dist/jquery";
 
 type Equal<A, B> =
   (<T>() => T extends A ? 1 : 2) extends (<T>() => T extends B ? 1 : 2)
@@ -20,12 +19,16 @@ const count = slick.getOption("slidesToShow");
 type Count = Assert<Equal<typeof count, number>>;
 type Root = Assert<Equal<typeof slick.element, Element>>;
 type Slides = Assert<Equal<typeof slick.slides, readonly HTMLElement[]>>;
+type SlideCount = Assert<Equal<typeof slick.slideCount, number>>;
+type CurrentSlide = Assert<Equal<typeof slick.currentSlide, number>>;
+type Animating = Assert<Equal<typeof slick.animating, boolean>>;
+type Unslicked = Assert<Equal<typeof slick.unslicked, boolean>>;
 const coreInstance = Slick.getInstance(root);
-const fullInstance = FullSlick.getInstance(root);
+const jqueryInstance = JQuerySlick.getInstance(root);
 type CoreInstance = Assert<Equal<typeof coreInstance, Slick | undefined>>;
-type FullInstance = Assert<Equal<typeof fullInstance, FullSlick | undefined>>;
+type JQueryInstance = Assert<Equal<typeof jqueryInstance, Slick | undefined>>;
 
-class CustomSlick extends FullSlick {
+class CustomSlick extends Slick {
   customProperty = true;
 }
 const customInstance = CustomSlick.getInstance(root);
@@ -48,7 +51,7 @@ new Slick(root, {
   },
 });
 
-new FullSlick(root, { lazyLoad: "anticipated" })
+new Slick(root, { lazyLoad: "anticipated" })
   .on("lazyLoaded", (_event, _instance, image, source) => {
     type Image = Assert<Equal<typeof image, HTMLImageElement>>;
     type Source = Assert<Equal<typeof source, string>>;
@@ -69,6 +72,22 @@ slick.getOption("unknown");
 new Slick(root, { responsive: [{ breakpoint: 768, settings: "disable" }] });
 // @ts-expect-error original slide snapshot is readonly
 slick.slides.push(root);
+// @ts-expect-error the root is read-only
+slick.element = root;
+// @ts-expect-error the slide snapshot cannot be replaced
+slick.slides = [root];
+// @ts-expect-error slide count is read-only
+slick.slideCount = 0;
+// @ts-expect-error current slide is read-only
+slick.currentSlide = 0;
+// @ts-expect-error animation state is read-only
+slick.animating = false;
+// @ts-expect-error teardown state is read-only
+slick.unslicked = false;
+// @ts-expect-error options are internal
+slick.options;
+// @ts-expect-error internal layout methods are private
+slick.getLeft(0);
 
 // Public target type: no internal collection wrapper.
 import type { SlickTarget } from "../dist/modern-slick";
