@@ -1,3 +1,9 @@
+/* The custom element is inline by default, before and after a build. */
+slick-carousel
+{
+    display: block;
+}
+
 /* Slider */
 .slick-slider
 {

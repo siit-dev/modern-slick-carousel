@@ -70,6 +70,16 @@ This project follows [Semantic Versioning](https://semver.org/).
   methods are no-ops while suspended; `setOption()` builds as soon as the
   options allow. The read-only `suspended` getter reports the state.
   `reslick` is ignored inside `responsive` settings.
+- The `./element` entry adds a `<slick-carousel>` custom element, registered
+  with `defineSlickElement(name?)`. It runs a carousel on its children while
+  connected, with options from its `options` attribute (JSON) and property, and
+  `reslick` on by default. It starts after the parser finishes its children, or
+  near the viewport with `loading="lazy"` and `lazy-margin`. `activate()` starts
+  it at once and also activates lazy `asNavFor` partners. Removing the element
+  destroys the carousel; moving it keeps it. `ready` resolves with the instance
+  per connection. The entry is about 1.7 KB gzipped and imports the carousel
+  code when the first element starts. It imports without errors where there's no DOM.
+  `slick.css` gives `slick-carousel` `display: block`.
 - Pass `on` to subscribe during setup and `signal` to destroy the carousel on
   abort. Instance subscriptions also support `once` and an abort signal.
 - `goTo(element)` selects the exact index of the closest managed slide,
