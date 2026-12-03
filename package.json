@@ -1,6 +1,6 @@
 {
   "name": "@smartimpact-it/modern-slick-carousel",
-  "version": "4.0.0-beta.4",
+  "version": "4.0.0",
   "description": "Modern, jQuery-free TypeScript port of slick-carousel — the last carousel you'll ever need.",
   "homepage": "https://github.com/siit-dev/modern-slick-carousel#readme",
   "repository": {

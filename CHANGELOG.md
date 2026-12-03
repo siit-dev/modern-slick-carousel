@@ -3,7 +3,7 @@
 All notable changes to `@smartimpact-it/modern-slick-carousel` are documented here.
 This project follows [Semantic Versioning](https://semver.org/).
 
-## 4.0.0 (unreleased)
+## 4.0.0 — 2026-12-03
 
 ### Breaking changes
 
