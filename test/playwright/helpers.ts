@@ -2,7 +2,7 @@
 // 4.0 API migration can update this adapter without rewriting the browser tests.
 import type { Locator, Page } from "@playwright/test";
 import type Slick from "../../dist/modern-slick.js";
-import type { SlickEventMap, SlickOptions } from "../../dist/modern-slick.js";
+import type { SlickEvent, SlickEventMap, SlickOptions } from "../../dist/modern-slick.js";
 import { installResourceTracker } from "./resource-tracker";
 
 type Handle = number;
@@ -18,7 +18,7 @@ type ElementOption = (typeof elementOptions)[number];
 type SerializableSettings = Partial<
   Omit<
     SlickOptions,
-    ElementOption | "customPaging" | "onClone" | "asNavFor" | "responsive"
+    ElementOption | "customPaging" | "onClone" | "on" | "signal" | "asNavFor" | "responsive"
   >
 > & { asNavFor?: string | null };
 type MountOptions = SerializableSettings &
@@ -62,32 +62,11 @@ function createHarness(elementOptions: readonly ElementOption[]) {
     for (const name of names) {
       if (log.listening.has(name)) continue;
       log.listening.add(name);
-      root.addEventListener(name, (event) => {
+      root.addEventListener(`slick:${name}`, (event) => {
         if (event.target !== root) return;
-        const [, first, second] = (event as CustomEvent<unknown[]>).detail;
-        const normalized: RecordedEvent = { name };
-        switch (name) {
-          case "beforeChange":
-            normalized.currentSlide = first as number;
-            normalized.nextSlide = second as number;
-            break;
-          case "afterChange":
-            normalized.currentSlide = first as number;
-            break;
-          case "breakpoint":
-          case "unslick":
-            normalized.breakpoint = first as number | null | undefined;
-            break;
-          case "edge":
-          case "swipe":
-            normalized.direction = first as string;
-            break;
-          case "lazyLoaded":
-          case "lazyLoadError":
-            normalized.source = second as string;
-            break;
-        }
-        log.events.push(normalized);
+        const { slick, ...detail } = (event as SlickEvent<EventName>).detail;
+        // Keep the log serializable and preserve the specs' payload shape.
+        log.events.push("image" in detail ? { name, source: detail.source } : { name, ...detail });
       });
     }
   }

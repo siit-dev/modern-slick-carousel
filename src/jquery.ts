@@ -1,4 +1,4 @@
-import { Slick } from "./slick";
+import { Slick, slickEventRelays } from "./slick";
 import type { JQuerySlickInstance, JQuerySlickOptions } from "./slick";
 
 export {
@@ -6,6 +6,7 @@ export {
   type JQuerySlickInstance,
   type JQuerySlickOptions,
   type JQuerySlickResponsiveBlock,
+  type SlickEvent,
   type SlickEventMap,
   type SlickDomContent,
   type SlickFilter,
@@ -23,26 +24,11 @@ declare global {
     slick(methodName: "slickCurrentSlide"): number;
     slick(methodName: string, ...args: unknown[]): unknown;
   }
-
-  interface HTMLElement {
-    slick?: JQuerySlickInstance;
-  }
 }
 
-type DynamicHandler = (this: unknown, ...args: unknown[]) => unknown;
-type SpecialEvent = {
-  __modernSlickCompat?: boolean;
-  handle?: DynamicHandler;
-};
-interface JQueryEvent {
-  target?: EventTarget | null;
-  originalEvent?: { detail?: unknown };
-  handleObj: { handler: DynamicHandler };
-}
 interface JQueryHost {
-  (value: unknown): unknown;
+  (value: Element): { trigger(name: string, args: unknown[]): unknown };
   fn: { slick?: unknown };
-  event?: { special?: Record<string, SpecialEvent> };
 }
 type JQueryCollection = ArrayLike<HTMLElement>;
 
@@ -57,43 +43,30 @@ function isJQueryHost(value: unknown): value is JQueryHost {
     typeof value.fn === "object" && value.fn !== null;
 }
 
-const SLICK_EVENT_NAMES = [
-  "init", "beforeChange", "afterChange", "breakpoint", "setPosition",
-  "swipe", "edge", "lazyLoaded", "lazyLoadError", "allImagesLoaded",
-  "destroy", "unslick", "reInit",
-];
+const eventHosts = new WeakSet<JQueryHost>();
 
 function registerJQueryEventCompat(jq: JQueryHost): void {
-  const specialEvents = jq.event?.special;
-  if (!specialEvents) return;
-
-  for (const eventName of SLICK_EVENT_NAMES) {
-    const current = specialEvents[eventName] || {};
-    if (current.__modernSlickCompat) continue;
-
-    const originalHandle = current.handle;
-    specialEvents[eventName] = {
-      ...current,
-      __modernSlickCompat: true,
-      handle(this: unknown, ...args: unknown[]) {
-        const [first, ...extras] = args;
-        const event = first as JQueryEvent;
-        const detail = event.originalEvent?.detail;
-        const instance: unknown = Array.isArray(detail) ? detail[0] : undefined;
-        const isSlickEvent = instance !== null && typeof instance === "object" &&
-          "element" in instance && instance.element === event.target;
-        const nativeArgs: unknown[] = extras.length === 0 && isSlickEvent &&
-          Array.isArray(detail) ? [...detail] : extras;
-
-        // The bridge exposes lazy image arguments as jQuery collections.
-        if (isSlickEvent && (eventName === "lazyLoaded" || eventName === "lazyLoadError")) {
-          if (nativeArgs[1] instanceof Element) nativeArgs[1] = jq(nativeArgs[1]);
-        }
-        const invokeArgs = [event, ...nativeArgs];
-        return (originalHandle ?? event.handleObj.handler).apply(this, invokeArgs);
-      },
-    };
-  }
+  if (eventHosts.has(jq)) return;
+  eventHosts.add(jq);
+  const trigger = (name: string, slick: Slick, ...args: unknown[]) =>
+    jq(slick.element).trigger(name, [slick, ...args]);
+  // Keep the legacy argument order and wrap image arguments in jQuery.
+  slickEventRelays.add({
+    init: ({ slick }) => trigger("init", slick),
+    reInit: ({ slick }) => trigger("reInit", slick),
+    destroy: ({ slick }) => trigger("destroy", slick),
+    unslick: ({ slick, breakpoint }) => trigger("unslick", slick, breakpoint ?? undefined),
+    breakpoint: ({ slick, breakpoint }) => trigger("breakpoint", slick, breakpoint),
+    setPosition: ({ slick }) => trigger("setPosition", slick),
+    beforeChange: ({ slick, currentSlide, nextSlide }) =>
+      trigger("beforeChange", slick, currentSlide, nextSlide),
+    afterChange: ({ slick, currentSlide }) => trigger("afterChange", slick, currentSlide),
+    swipe: ({ slick, direction }) => trigger("swipe", slick, direction),
+    edge: ({ slick, direction }) => trigger("edge", slick, direction),
+    lazyLoaded: ({ slick, image, source }) => trigger("lazyLoaded", slick, jq(image), source),
+    lazyLoadError: ({ slick, image, source }) => trigger("lazyLoadError", slick, jq(image), source),
+    allImagesLoaded: ({ slick }) => trigger("allImagesLoaded", slick),
+  });
 }
 
 export function registerJQueryPlugin(

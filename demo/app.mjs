@@ -17,39 +17,18 @@ function appendLog(root, line) {
 }
 
 export function initDemo(root = document, SlickCtor = Slick) {
-  const sliders = root.querySelectorAll(".slider");
+  const on = Object.fromEntries(events.map((name) => [
+    name,
+    ({ slick, image, ...detail }) => {
+      const { className } = slick.element;
+      const label = className.split(" ")[0].replace(/slider/, "").trim() || className;
+      const payload = Object.keys(detail).length ? " " + JSON.stringify(detail) : "";
+      appendLog(root, `[${label}] ${name}${payload}`);
+    },
+  ]));
 
-  events.forEach((name) => {
-    sliders.forEach((el) => {
-      el.addEventListener(name, (ev) => {
-        const detail = ev.detail || [];
-        const extras = Array.prototype.slice.call(detail, 1).filter((value) => {
-          return (
-            value == null ||
-            typeof value === "string" ||
-            typeof value === "number" ||
-            typeof value === "boolean"
-          );
-        });
-        const label =
-          (el.className.split(" ")[0] || "").replace(/slider/, "").trim() ||
-          el.className;
-        appendLog(
-          root,
-          "[" +
-            label +
-            "] " +
-            name +
-            (extras.length ? " " + JSON.stringify(extras) : ""),
-        );
-      });
-    });
-  });
-
-  const make = (selector, options) => {
-    const elements = root.querySelectorAll(selector);
-    return Array.from(elements, (el) => new SlickCtor(el, options));
-  };
+  const make = (selector, options) =>
+    SlickCtor.init(root.querySelectorAll(selector), { ...options, on });
 
   make(".vertical-center-4", {
     dots: true,

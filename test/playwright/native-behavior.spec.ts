@@ -80,8 +80,8 @@ test("element-based JS animations preserve Slick's per-element queue", async ({ 
 
       const changes: { index: number; time: number }[] = [];
       const completion = new Promise<void>(resolve => {
-        root.addEventListener("afterChange", event => {
-          changes.push({ index: (event as CustomEvent).detail[1], time: performance.now() });
+        root.addEventListener("slick:afterChange", event => {
+          changes.push({ index: event.detail.currentSlide, time: performance.now() });
           if (changes.length === 2) resolve();
         });
       });
@@ -183,7 +183,7 @@ for (const boxSizing of ["content-box", "border-box"] as const) {
       });
       slick.setPosition();
       root.dataset.changes = "0";
-      root.addEventListener("afterChange", () => {
+      root.addEventListener("slick:afterChange", () => {
         root.dataset.changes = String(Number(root.dataset.changes) + 1);
       });
       const cssHeight = parseFloat(getComputedStyle(list).height);

@@ -72,13 +72,13 @@ sliders.forEach((s, i) => {
   assert.ok(s.querySelector(".slick-track"), `slider #${i} has a slick-track`);
 });
 
-// 4. The event log captured at least the per-slider init events.
-const logText =
-  (document.getElementById("log") as HTMLElement).textContent || "";
-assert.ok(
-  /\binit\b/.test(logText),
-  "event log captured at least one init event:\n" + logText,
-);
+// 4. The event log captures synchronous init and reads navigation details.
+const log = document.getElementById("log")!;
+assert.equal(log.textContent?.match(/\binit\b/g)?.length, sliders.length);
+const regular = document.querySelector<HTMLElement>(".regular");
+assert.ok(regular?.slick);
+regular.slick.goTo(3, true);
+assert.match(log.textContent ?? "", /afterChange \{"currentSlide":3\}/);
 
 console.log(
   "Demo page smoke test: " +

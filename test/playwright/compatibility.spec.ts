@@ -1,5 +1,4 @@
 import { expect, test, type Locator } from "@playwright/test";
-import type { SlickEventMap } from "../../src/index";
 
 const fixture = "/test/playwright/fixtures/compatibility.html";
 
@@ -28,15 +27,15 @@ for (const useCSS of [true, false]) {
     await page.clock.install({ time: 0 });
     await page.clock.pauseAt(60_000);
     const root = page.locator("#navigation");
-    const started = await root.evaluate(async (root, useCSS) => {
+    const started = await root.evaluate(async (root: HTMLElement, useCSS) => {
       const { default: Slick } = await import("/dist/modern-slick.js");
       const slick = new Slick(root, {
         rows: 0, infinite: false, waitForAnimate: false, speed: 120,
         useCSS, useTransform: useCSS,
       });
       const changes: number[] = [];
-      root.addEventListener("afterChange", event => {
-        changes.push((event as CustomEvent<SlickEventMap["afterChange"]>).detail[1]);
+      root.addEventListener("slick:afterChange", event => {
+        changes.push(event.detail.currentSlide);
         root.setAttribute("data-changes", changes.join(","));
       });
       slick.next();
@@ -90,7 +89,7 @@ test("destroy stops JS animations, events, and writes to detached elements", asy
       observer.observe(element, { attributeFilter: ["style"] });
     }
     for (const event of ["beforeChange", "afterChange", "setPosition", "destroy", "reInit"]) {
-      root.addEventListener(event, () => root.setAttribute("data-late-event", event));
+      root.addEventListener(`slick:${event}`, () => root.setAttribute("data-late-event", event));
     }
     // Sample the retained track and slides after both queued animations would have ended.
     setTimeout(() => root.setAttribute("data-final-styles", styles()), 600);
@@ -108,13 +107,13 @@ test("add and remove slides while JS navigation is running", async ({ page }) =>
   await page.clock.install({ time: 0 });
   await page.clock.pauseAt(60_000);
   const root = page.locator("#navigation");
-  const during = await root.evaluate(async root => {
+  const during = await root.evaluate(async (root: HTMLElement) => {
     const { default: Slick } = await import("/dist/modern-slick.js");
     const slick = new Slick(root, {
       rows: 0, infinite: false, useCSS: false, useTransform: false, speed: 200,
     });
-    root.addEventListener("afterChange", event => {
-      root.setAttribute("data-changes", String((event as CustomEvent<SlickEventMap["afterChange"]>).detail[1]));
+    root.addEventListener("slick:afterChange", event => {
+      root.setAttribute("data-changes", String(event.detail.currentSlide));
     });
     slick.next();
     const beforeAdd = slick.animating;
@@ -186,7 +185,7 @@ for (const variableWidth of [false, true]) {
           rows: 0, rtl: true, infinite: false, variableWidth, useCSS,
           useTransform: useCSS, speed: 100,
         });
-        root.addEventListener("afterChange", () => root.setAttribute("data-changes", "1"), { once: true });
+        root.addEventListener("slick:afterChange", () => root.setAttribute("data-changes", "1"), { once: true });
         slick.next();
       }, { variableWidth, useCSS });
 

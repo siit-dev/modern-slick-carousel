@@ -7,6 +7,19 @@ This project follows [Semantic Versioning](https://semver.org/).
 
 ### Breaking changes
 
+- Native DOM events use `slick:<name>`. They bubble without cancellation, and
+  their `detail` is an object with named fields rather than a positional array.
+  `SlickEventMap` now describes those objects. A manual `unslick` carries a
+  `null` breakpoint in its native detail.
+- `slick.on()` accepts one short event name and calls the handler with the detail
+  object and the Slick instance as `this`. It returns an unsubscribe function.
+  Native subscriptions drop jQuery-style namespaces, space-separated event
+  names, and the special behavior of returning `false`.
+  `off()` supports removing a handler, all handlers for a name, or all subscriptions.
+- Instance subscriptions are scoped to one carousel and are removed after its
+  `destroy` event.
+- The jQuery bridge uses jQuery triggers for legacy names and positional
+  arguments. It no longer patches `jQuery.event.special` for generic names.
 - The `./full` entry was removed. Import from the package root for native
   image lazy-loading. The optional `./jquery` bridge uses the same class.
 - Instance internals are private. Read state through `element`, `slides`,
@@ -15,6 +28,16 @@ This project follows [Semantic Versioning](https://semver.org/).
   internal lifecycle flags.
 - ES2022 output requires Chrome 88, Firefox 90 or Safari 15.4 and later.
   See the browser requirements in the README.
+
+### Added
+
+- `Slick.init()` initializes one root or a snapshot of matching roots.
+  `Slick.getOrCreateInstance()` reuses instances of the same class.
+  `Slick.getInstance()` also accepts selectors.
+- Typed `root.slick` and `slick:*` HTML element listeners are available from the
+  core entry, along with the `SlickEvent<K>` type.
+- Pass `on` to subscribe during setup and `signal` to destroy the carousel on
+  abort. Instance subscriptions also support `once` and an abort signal.
 
 ### Fixes
 

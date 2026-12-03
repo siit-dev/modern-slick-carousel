@@ -5,8 +5,6 @@
  * browser APIs. See README.md for the supported API and migration differences.
  */
 
-import { off, on } from "./events";
-
 /* ------------------------------------------------------------------ */
 /* Types                                                               */
 /* ------------------------------------------------------------------ */
@@ -39,6 +37,8 @@ export interface SlickOptions {
     original: HTMLElement,
     slick: SlickInstance,
   ) => void | (() => void);
+  on?: { [K in keyof SlickEventMap]?: SlickEventHandler<K> };
+  signal?: AbortSignal;
   dots: boolean;
   dotsClass: string;
   draggable: boolean;
@@ -92,20 +92,44 @@ export type SlickDomContent = Node | ArrayLike<Node> | string;
 type SlickFilterCallback = (index: number, element: Element) => boolean;
 export type SlickFilter = string | SlickFilterCallback | ArrayLike<Element>;
 export interface SlickEventMap {
-  init: [slick: Slick];
-  reInit: [slick: Slick];
-  destroy: [slick: Slick];
-  unslick: [slick: Slick, breakpoint?: number];
-  breakpoint: [slick: Slick, breakpoint: number | null];
-  setPosition: [slick: Slick];
-  beforeChange: [slick: Slick, currentSlide: number, nextSlide: number];
-  afterChange: [slick: Slick, currentSlide: number];
-  swipe: [slick: Slick, direction: string];
-  edge: [slick: Slick, direction: string];
-  lazyLoaded: [slick: Slick, image: HTMLImageElement, source: string];
-  lazyLoadError: [slick: Slick, image: HTMLImageElement, source: string];
-  allImagesLoaded: [slick: Slick];
+  init: { slick: Slick };
+  reInit: { slick: Slick };
+  destroy: { slick: Slick };
+  unslick: { slick: Slick; breakpoint: number | null };
+  breakpoint: { slick: Slick; breakpoint: number | null };
+  setPosition: { slick: Slick };
+  beforeChange: { slick: Slick; currentSlide: number; nextSlide: number };
+  afterChange: { slick: Slick; currentSlide: number };
+  swipe: { slick: Slick; direction: SwipeDirection };
+  edge: { slick: Slick; direction: SwipeDirection };
+  lazyLoaded: { slick: Slick; image: HTMLImageElement; source: string };
+  lazyLoadError: { slick: Slick; image: HTMLImageElement; source: string };
+  allImagesLoaded: { slick: Slick };
 }
+
+type SlickEventName = keyof SlickEventMap;
+export type SlickEvent<K extends SlickEventName> = CustomEvent<SlickEventMap[K]>;
+type SlickEventHandler<K extends SlickEventName, T extends Slick = Slick> =
+  (this: T, detail: SlickEventMap[K]) => unknown;
+type SlickDOMEventMap = {
+  [K in SlickEventName as `slick:${K}`]: SlickEvent<K>;
+};
+
+declare global {
+  interface HTMLElement {
+    slick?: Slick;
+  }
+
+  interface HTMLElementEventMap extends SlickDOMEventMap {}
+}
+
+type SwipeDirection = "left" | "right" | "up" | "down";
+type EffectiveOptions = Omit<SlickOptions, "on" | "signal"> & { on?: never; signal?: never };
+type EventSubscription = {
+  name: SlickEventName;
+  handler: (detail: never) => unknown;
+  unsubscribe: () => void;
+};
 type PointerGesture = {
   id: number;
   target: Element;
@@ -113,7 +137,7 @@ type PointerGesture = {
   startY: number;
   minSwipe: number;
   length: number;
-  direction: "left" | "right" | "up" | "down";
+  direction: SwipeDirection;
   axis?: "scroll" | "swipe";
   edgeHit: boolean;
   trackMoved: boolean;
@@ -131,6 +155,11 @@ const ADA_FOCUSABLE_SELECTOR =
   "a[href], area[href], button, input, select, textarea, iframe, audio[controls], video[controls], summary, [tabindex], [contenteditable]";
 const HTML_EXPR = /^(?:\s*(<[\w\W]+>)[^>]*)$/;
 const instances = new WeakMap<Element, Slick>();
+// The optional bridge shares this dispatch point so it also sees events on
+// detached roots and roots constructed through the core entry.
+export const slickEventRelays = new Set<{
+  [K in SlickEventName]: (detail: SlickEventMap[K]) => void;
+}>();
 // A descendant can be hidden by both its own carousel and an ancestor carousel.
 const suppressedTabIndexes = new WeakMap<Element, { value: string | null; count: number }>();
 const CONTROL_ATTRIBUTES = [
@@ -142,18 +171,54 @@ const SLIDE_ATTRIBUTES = [
   "aria-describedby", "tabindex",
 ] as const;
 
-function mergeOptions(base: SlickOptions, ...overrides: Partial<SlickOptions>[]): SlickOptions {
+function mergeOptions(base: SlickOptions, ...overrides: Partial<SlickOptions>[]): EffectiveOptions {
   const merged: Record<PropertyKey, unknown> = Object.create(null);
   for (const options of [base, ...overrides]) {
     const source = options as Record<PropertyKey, unknown>;
     for (const key of Reflect.ownKeys(source)) {
       if (key === "__proto__" || key === "constructor" || key === "prototype") continue;
+      if (key === "on" || key === "signal") continue;
       if (!Object.prototype.propertyIsEnumerable.call(source, key)) continue;
       const value = source[key];
-      if (value !== undefined) merged[key] = value;
+      if (value === undefined) continue;
+      merged[key] = key === "responsive" && Array.isArray(value)
+        ? stripResponsiveLifecycleOptions(value)
+        : value;
     }
   }
-  return merged as unknown as SlickOptions;
+  return merged as unknown as EffectiveOptions;
+}
+
+function stripResponsiveLifecycleOptions(blocks: SlickResponsiveBlock[]): SlickResponsiveBlock[] {
+  let cleanBlocks = blocks;
+  for (const [index, block] of blocks.entries()) {
+    const settings = block?.settings;
+    if (!settings || typeof settings !== "object" ||
+      (!Object.prototype.hasOwnProperty.call(settings, "on") &&
+        !Object.prototype.hasOwnProperty.call(settings, "signal"))) continue;
+    // Drop lifecycle settings without reading accessors in inactive overrides.
+    const descriptors = Object.getOwnPropertyDescriptors(settings);
+    delete descriptors.on;
+    delete descriptors.signal;
+    if (cleanBlocks === blocks) cleanBlocks = blocks.slice();
+    cleanBlocks[index] = { ...block, settings: Object.defineProperties({}, descriptors) };
+  }
+  return cleanBlocks;
+}
+
+function resolveTarget(target: Element | string | null | undefined): Element | null | undefined {
+  return typeof target === "string" ? document.querySelector(target) : target;
+}
+
+function requireTarget(target: Element | string): Element {
+  const root = resolveTarget(target);
+  if (!root) throw new Error("Slick: target element not found");
+  return root;
+}
+
+function isElement(target: Element | ArrayLike<Element> | Iterable<Element>): target is Element {
+  // A root can belong to another window and have a different Element prototype.
+  return "nodeType" in target && target.nodeType === 1;
 }
 
 function clearLazyAttributes(image: HTMLImageElement): void {
@@ -161,8 +226,16 @@ function clearLazyAttributes(image: HTMLImageElement): void {
   image.classList.remove("slick-loading");
 }
 
-function fireEvent<K extends keyof SlickEventMap>(root: Element, name: K, detail: SlickEventMap[K]): void {
-  root.dispatchEvent(new CustomEvent(name, { bubbles: true, cancelable: true, detail }));
+function fireEvent<K extends SlickEventName>(root: Element, name: K, detail: SlickEventMap[K]): void {
+  root.dispatchEvent(new CustomEvent(`slick:${name}`, { bubbles: true, detail }));
+  for (const relay of slickEventRelays) {
+    try {
+      relay[name](detail);
+    } catch (error) {
+      // Like a DOM listener, a bridge handler reports errors outside the caller.
+      queueMicrotask(() => { throw error; });
+    }
+  }
 }
 
 function getElementAttribute(element: Element, name: string): string | null {
@@ -499,6 +572,8 @@ export class Slick {
   #windowWidth = 0;
   #windowDelay = 0;
   #instanceEvents: AbortController | null = null;
+  #eventSubscriptions = new Set<EventSubscription>();
+  #removeAbortListener?: () => void;
   #buildEvents: AbortController | null = null;
   #controlEvents: AbortController | null = null;
   #pendingLazyRequests = new Map<HTMLImageElement, AbortController>();
@@ -519,15 +594,51 @@ export class Slick {
   #suppressedDescendants = new Set<Element>();
   #shortCenterAdaptiveHeight = false;
 
-  /** Look up a live carousel of this class on the given root. */
+  /** Look up a live carousel on the root or first selector match. */
   static getInstance<T extends typeof Slick>(
     this: T,
-    element: Element | null | undefined,
+    target: Element | string | null | undefined,
   ): InstanceType<T> | undefined {
-    const instance = element ? instances.get(element) : undefined;
+    const root = resolveTarget(target);
+    const instance = root ? instances.get(root) : undefined;
     return instance instanceof this && !instance.unslicked
       ? instance as InstanceType<T>
       : undefined;
+  }
+
+  /** Reuse the root's instance of this exact class. Options apply only on creation. */
+  static getOrCreateInstance<T extends typeof Slick>(
+    this: T,
+    target: Element | string,
+    options?: Partial<SlickOptions>,
+  ): InstanceType<T> {
+    const root = requireTarget(target);
+    const instance = instances.get(root);
+    if (instance) {
+      if (Object.getPrototypeOf(instance) !== this.prototype) {
+        throw new Error("Slick: target is already initialized by a different class");
+      }
+      return instance as InstanceType<T>;
+    }
+    return new this(target, options) as InstanceType<T>;
+  }
+
+  static init<T extends typeof Slick>(this: T, target: Element, options?: Partial<SlickOptions>): InstanceType<T>;
+  static init<T extends typeof Slick>(
+    this: T,
+    target: string | ArrayLike<Element> | Iterable<Element>,
+    options?: Partial<SlickOptions>,
+  ): InstanceType<T>[];
+  static init<T extends typeof Slick>(
+    this: T,
+    target: Element | string | ArrayLike<Element> | Iterable<Element>,
+    options?: Partial<SlickOptions>,
+  ): InstanceType<T> | InstanceType<T>[] {
+    if (typeof target !== "string" && isElement(target)) {
+      return this.getOrCreateInstance(target, options);
+    }
+    const roots = Array.from(typeof target === "string" ? document.querySelectorAll(target) : target);
+    return roots.map(root => this.getOrCreateInstance(root, options));
   }
 
   /** The root element passed to the constructor. */
@@ -738,8 +849,8 @@ export class Slick {
   #prevArrow: Element[] = [];
   #nextArrow: Element[] = [];
 
-  #options: SlickOptions;
-  #baseOptions: SlickOptions;
+  #options: EffectiveOptions;
+  #baseOptions: EffectiveOptions;
   #createdArrows = new Set<Element>();
   #controlAttributes = new Map<Element, (string | null)[]>();
   #dotContents = new Map<Node, { parent: Node | null; next: Node | null }>();
@@ -761,16 +872,10 @@ export class Slick {
   static #instanceCounter = 0;
 
   constructor(element: Element | string, settings?: Partial<SlickOptions>) {
-    const el =
-      typeof element === "string"
-        ? document.querySelector(element)
-        : element;
-    if (!el) {
-      throw new Error("Slick: target element not found");
-    }
+    const el: SlickElement = requireTarget(element);
     this.#root = el;
 
-    if (this.#root.classList.contains("slick-initialized")) {
+    if (instances.has(el) || el.classList.contains("slick-initialized")) {
       throw new Error("Slick: target is already initialized");
     }
 
@@ -778,14 +883,36 @@ export class Slick {
     this.#options = this.#baseOptions;
     this.#computeOptions();
     this.#currentSlide = this.#options.initialSlide;
+    this.#instanceUid = ++Slick.#instanceCounter;
+    const signal = settings && Object.prototype.propertyIsEnumerable.call(settings, "signal")
+      ? settings.signal : undefined;
+    if (signal?.aborted) {
+      this.#rootNodes = [];
+      this.#unslicked = true;
+      this.#constructing = false;
+      return;
+    }
+
     this.#rootNodes = Array.from(el.childNodes);
     this.#originalRootClass = el.getAttribute("class");
-
-    this.#instanceUid = ++Slick.#instanceCounter;
     this.#runSetup(() => {
-      // Keep the legacy instance property for the jQuery bridge.
-      (el as SlickElement).slick = this;
+      // Register before building so synchronous callbacks can look up the instance.
+      el.slick = this;
       instances.set(el, this);
+      if (signal) {
+        const abort = () => this.destroy();
+        signal.addEventListener("abort", abort, { once: true });
+        this.#removeAbortListener = () => signal.removeEventListener("abort", abort);
+      }
+      const on = settings && Object.prototype.propertyIsEnumerable.call(settings, "on")
+        ? settings.on : undefined;
+      if (on) {
+        const subscribe = <K extends SlickEventName>(name: K) => {
+          const handler = on[name];
+          if (handler) this.on(name, handler);
+        };
+        for (const name of Object.keys(on) as SlickEventName[]) subscribe(name);
+      }
       this.#registerBreakpoints();
       this.#init(true);
     }, true);
@@ -800,7 +927,7 @@ export class Slick {
     this.#setupActions = actions;
     try {
       build();
-      if (creation && !this.#destroyRequested) fireEvent(this.#root, "init", [this]);
+      if (creation && !this.#destroyRequested) fireEvent(this.#root, "init", { slick: this });
       this.#setupActions = null;
       if (this.#destroyRequested) {
         this.#teardown(false);
@@ -1319,7 +1446,7 @@ export class Slick {
       breakpoint = this.#activeBreakpoint;
       if (!this.#destroyRequested) this.#rebuild(initial);
     });
-    if (!initial && breakpoint !== undefined) fireEvent(this.#root, "breakpoint", [this, breakpoint]);
+    if (!initial && breakpoint !== undefined) fireEvent(this.#root, "breakpoint", { slick: this, breakpoint });
   }
 
   #updateBreakpoint(initial = false): boolean {
@@ -1336,7 +1463,7 @@ export class Slick {
 
     this.#activeBreakpoint = target;
     if (target !== null && this.#breakpointSettings.get(target) === "unslick") {
-      fireEvent(this.#root, "unslick", [this, target]);
+      fireEvent(this.#root, "unslick", { slick: this, breakpoint: target });
       this.#destroyRequested = true;
       return true;
     }
@@ -1400,6 +1527,8 @@ export class Slick {
     if (this.#unslicked) return;
     if (!refresh) {
       this.#unslicked = true;
+      this.#removeAbortListener?.();
+      this.#removeAbortListener = undefined;
       this.#instanceEvents?.abort();
       this.#instanceEvents = null;
       for (const controller of this.#pendingLazyRequests.values()) controller.abort();
@@ -1445,11 +1574,13 @@ export class Slick {
     }
 
     if (!refresh) {
-      if (instances.get(this.#root) === this) instances.delete(this.#root);
-      if ((this.#root as SlickElement).slick === this) delete (this.#root as SlickElement).slick;
+      const root: SlickElement = this.#root;
+      if (instances.get(root) === this) instances.delete(root);
+      if (root.slick === this) delete root.slick;
       this.#rootNodes = [];
       this.#filter = null;
-      if (!rollback) fireEvent(this.#root, "destroy", [this]);
+      if (!rollback) fireEvent(root, "destroy", { slick: this });
+      for (const { unsubscribe } of this.#eventSubscriptions) unsubscribe();
     }
   }
 
@@ -1760,10 +1891,10 @@ export class Slick {
     return this.#options.rtl ? trackWidth - slide.offsetLeft - width : slide.offsetLeft;
   }
 
-  getOption<K extends keyof SlickOptions>(option: K): SlickOptions[K] {
+  getOption<K extends keyof SlickOptions>(option: K): EffectiveOptions[K] {
     return this.#options[option];
   }
-  slickGetOption<K extends keyof SlickOptions>(option: K): SlickOptions[K] {
+  slickGetOption<K extends keyof SlickOptions>(option: K): EffectiveOptions[K] {
     return this.#options[option];
   }
 
@@ -2070,7 +2201,7 @@ export class Slick {
           this.#position();
         }
         if (!active()) return;
-        fireEvent(this.#root, "lazyLoaded", [this, image, source]);
+        fireEvent(this.#root, "lazyLoaded", { slick: this, image, source });
       } else {
         if (progressive && attempt < 3) {
           this.#schedule(() => {
@@ -2081,7 +2212,7 @@ export class Slick {
         image.removeAttribute("data-lazy");
         image.classList.remove("slick-loading");
         image.classList.add("slick-lazyload-error");
-        fireEvent(this.#root, "lazyLoadError", [this, image, source]);
+        fireEvent(this.#root, "lazyLoadError", { slick: this, image, source });
       }
       if (progressive && active()) this.#progressiveLazyLoad();
     };
@@ -2196,7 +2327,7 @@ export class Slick {
   #progressiveLazyLoad(): void {
     const image = this.#root.querySelector<HTMLImageElement>("img[data-lazy]");
     if (image) this.#loadLazyImage(image, true);
-    else fireEvent(this.#root, "allImagesLoaded", [this]);
+    else fireEvent(this.#root, "allImagesLoaded", { slick: this });
   }
 
   #loadSlider(): void {
@@ -2267,7 +2398,7 @@ export class Slick {
     try {
       while (this.#motions[0]?.done) {
         const completed = this.#motions.shift()!;
-        fireEvent(this.#root, "afterChange", [this, completed.index]);
+        fireEvent(this.#root, "afterChange", { slick: this, currentSlide: completed.index });
         this.#settleMotion(completed);
       }
     } finally {
@@ -2373,7 +2504,7 @@ export class Slick {
     this.#initializeFocusEvents();
     this.#paused = !this.#options.autoplay;
     this.#autoPlay();
-    fireEvent(this.#root, "reInit", [this]);
+    fireEvent(this.#root, "reInit", { slick: this });
   }
 
   #resize(): void {
@@ -2582,14 +2713,14 @@ export class Slick {
       if (refresh) {
         this.#rebuild(true);
         if (this.#destroyRequested) return;
-        if (breakpointChanged) fireEvent(this.#root, "breakpoint", [this, this.#activeBreakpoint]);
-        fireEvent(this.#root, "reInit", [this]);
+        if (breakpointChanged) fireEvent(this.#root, "breakpoint", { slick: this, breakpoint: this.#activeBreakpoint });
+        fireEvent(this.#root, "reInit", { slick: this });
       } else if (!this.#options.autoplay) {
         this.#autoPlayClear();
       }
     });
     if (breakpointChanged && this.#unslicked) {
-      fireEvent(this.#root, "breakpoint", [this, this.#activeBreakpoint]);
+      fireEvent(this.#root, "breakpoint", { slick: this, breakpoint: this.#activeBreakpoint });
     }
   }
 
@@ -2605,7 +2736,7 @@ export class Slick {
     if (this.#options.fade === false)
       this.#setCSS(this.#getLeft(this.#currentSlide));
     else this.#setFade();
-    fireEvent(this.#root, "setPosition", [this]);
+    fireEvent(this.#root, "setPosition", { slick: this });
   }
 
   #setProps(): void {
@@ -2860,7 +2991,7 @@ export class Slick {
     const motion = this.#startMotion(animSlide, autoplay);
     const complete = () => this.#completeMotion(motion);
     this.#animating = true;
-    fireEvent(this.#root, "beforeChange", [this, oldSlide, animSlide]);
+    fireEvent(this.#root, "beforeChange", { slick: this, currentSlide: oldSlide, nextSlide: animSlide });
     if (this.#motion !== motion || this.#destroyRequested) {
       complete();
       return;
@@ -3033,7 +3164,7 @@ export class Slick {
 
     const { direction, edgeHit, length, minSwipe, trackMoved } = gesture;
     const track = this.#slideTrack;
-    if (edgeHit) fireEvent(this.#root, "edge", [this, direction]);
+    if (edgeHit) fireEvent(this.#root, "edge", { slick: this, direction });
     if (this.#unslicked || this.#slideTrack !== track) return;
 
     if (length >= minSwipe) {
@@ -3043,7 +3174,7 @@ export class Slick {
       this.#swipeLeft = null;
       const inRange = destination >= 0 && destination <= this.#lastNavigableIndex();
       if (trackMoved || this.#options.infinite || inRange) this.#slideHandler(destination);
-      fireEvent(this.#root, "swipe", [this, direction]);
+      fireEvent(this.#root, "swipe", { slick: this, direction });
     } else {
       this.#swipeLeft = null;
       if (trackMoved) this.#slideHandler(this.#currentSlide);
@@ -3094,7 +3225,7 @@ export class Slick {
 
   unslick(fromBreakpoint?: number): void {
     if (this.#deferMutation(() => this.unslick(fromBreakpoint))) return;
-    fireEvent(this.#root, "unslick", [this, fromBreakpoint]);
+    fireEvent(this.#root, "unslick", { slick: this, breakpoint: fromBreakpoint ?? null });
     this.destroy();
   }
 
@@ -3151,18 +3282,45 @@ export class Slick {
   }
 
   /* ============================================================== */
-  /* Public event API (matches jQuery's .on/.off so users can bind  */
-  /* events to a Slick instance directly: slick.on('afterChange',…) */
+  /* Public event subscriptions                                         */
   /* ============================================================== */
 
-  on<K extends keyof SlickEventMap>(event: K, handler: (event: CustomEvent<SlickEventMap[K]>, ...args: SlickEventMap[K]) => unknown): this;
-  on(event: string, handler: (...args: never[]) => unknown): this;
-  on(event: string, handler: (...args: never[]) => unknown): this {
-    on(this.#root, event, handler);
-    return this;
+  on<K extends SlickEventName>(
+    name: K,
+    handler: SlickEventHandler<K, this>,
+    { signal, once }: { signal?: AbortSignal; once?: boolean } = {},
+  ): () => void {
+    if (this.#unslicked || signal?.aborted) return () => {};
+    const type = `slick:${name}`;
+    const listener = (event: Event) => {
+      const { detail } = event as SlickEvent<K>;
+      if (event.target !== this.#root || detail?.slick !== this) return;
+      // Consume a once subscription only for its own instance, before invoking
+      // the callback so that reentrant dispatch can't run it a second time.
+      if (once) unsubscribe();
+      handler.call(this, detail);
+    };
+    const unsubscribe = () => {
+      if (!this.#eventSubscriptions.delete(subscription)) return;
+      this.#root.removeEventListener(type, listener);
+      signal?.removeEventListener("abort", unsubscribe);
+    };
+    const subscription: EventSubscription = { name, handler, unsubscribe };
+    this.#eventSubscriptions.add(subscription);
+    this.#root.addEventListener(type, listener);
+    signal?.addEventListener("abort", unsubscribe, { once: true });
+    return unsubscribe;
   }
-  off(event?: string, handler?: (...args: never[]) => unknown): this {
-    off(this.#root, event, handler);
+
+  off<K extends SlickEventName>(name: K, handler?: SlickEventHandler<K, this>): this;
+  off(): this;
+  off(name?: SlickEventName, handler?: (detail: never) => unknown): this {
+    for (const subscription of this.#eventSubscriptions) {
+      if (name !== undefined && subscription.name !== name) continue;
+      if (handler && subscription.handler !== handler) continue;
+      subscription.unsubscribe();
+      if (handler) break;
+    }
     return this;
   }
 }

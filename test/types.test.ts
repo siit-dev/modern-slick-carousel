@@ -1,5 +1,5 @@
 // Compile-only tests against the published declaration files.
-import Slick, { type SlickOptions, type SlickEventMap } from "../dist/modern-slick";
+import Slick, { type SlickEvent, type SlickOptions, type SlickEventMap } from "../dist/modern-slick";
 import JQuerySlick, { registerJQueryPlugin } from "../dist/jquery";
 
 type Equal<A, B> =
@@ -27,25 +27,73 @@ type CurrentSlide = Assert<Equal<typeof slick.currentSlide, number>>;
 type Animating = Assert<Equal<typeof slick.animating, boolean>>;
 type Unslicked = Assert<Equal<typeof slick.unslicked, boolean>>;
 const coreInstance = Slick.getInstance(root);
+const selectorInstance = Slick.getInstance(".carousel");
 const jqueryInstance = JQuerySlick.getInstance(root);
 type CoreInstance = Assert<Equal<typeof coreInstance, Slick | undefined>>;
+type SelectorInstance = Assert<Equal<typeof selectorInstance, Slick | undefined>>;
 type JQueryInstance = Assert<Equal<typeof jqueryInstance, Slick | undefined>>;
+type RootInstance = Assert<Equal<typeof root.slick, Slick | undefined>>;
+root.slick?.next();
 
 class CustomSlick extends Slick {
   customProperty = true;
 }
 const customInstance = CustomSlick.getInstance(root);
 type CustomInstance = Assert<Equal<typeof customInstance, CustomSlick | undefined>>;
+const customFactory = CustomSlick.getOrCreateInstance(".carousel", settings);
+type CustomFactory = Assert<Equal<typeof customFactory, CustomSlick>>;
+const elementInit = Slick.init(root, settings);
+const selectorInit = Slick.init(".carousel");
+const nodeListInit = Slick.init(document.querySelectorAll(".carousel"));
+const collectionInit = Slick.init(root.children);
+const iterableInit = CustomSlick.init(new Set([root]));
+const customInit = CustomSlick.init(root);
+type ElementInit = Assert<Equal<typeof elementInit, Slick>>;
+type SelectorInit = Assert<Equal<typeof selectorInit, Slick[]>>;
+type NodeListInit = Assert<Equal<typeof nodeListInit, Slick[]>>;
+type CollectionInit = Assert<Equal<typeof collectionInit, Slick[]>>;
+type IterableInit = Assert<Equal<typeof iterableInit, CustomSlick[]>>;
+type CustomInit = Assert<Equal<typeof customInit, CustomSlick>>;
 
 slick.setOption("slidesToShow", 3, true);
 slick.slickSetOption({ arrows: false, dots: true }, true);
-slick.on("afterChange", (event, instance, index) => {
-  type Event = Assert<Equal<typeof event, CustomEvent<SlickEventMap["afterChange"]>>>;
-  type Instance = Assert<Equal<typeof instance, Slick>>;
-  type Index = Assert<Equal<typeof index, number>>;
+root.addEventListener("slick:afterChange", (event) => {
+  type Event = Assert<Equal<typeof event, SlickEvent<"afterChange">>>;
+  type Detail = Assert<Equal<typeof event.detail, SlickEventMap["afterChange"]>>;
+  type Index = Assert<Equal<typeof event.detail.currentSlide, number>>;
+});
+type DOMEvents = Assert<Equal<
+  { [K in keyof SlickEventMap]: HTMLElementEventMap[`slick:${K}`] },
+  { [K in keyof SlickEventMap]: CustomEvent<SlickEventMap[K]> }
+>>;
+function onChange(this: Slick, { slick, currentSlide }: SlickEventMap["afterChange"]) {
+  slick.goTo(currentSlide);
+}
+const unsubscribe = slick.on("afterChange", function ({ slick, currentSlide }) {
+  type Instance = Assert<Equal<typeof slick, Slick>>;
+  type Index = Assert<Equal<typeof currentSlide, number>>;
+  type Receiver = Assert<Equal<typeof this, Slick>>;
+}, { once: true, signal: new AbortController().signal });
+type Unsubscribe = Assert<Equal<typeof unsubscribe, () => void>>;
+slick.off("afterChange", onChange);
+slick.off("afterChange");
+slick.off();
+customInit.on("swipe", function ({ direction }) {
+  type Direction = Assert<Equal<typeof direction, "left" | "right" | "up" | "down">>;
+  type Receiver = Assert<Equal<typeof this, CustomSlick>>;
 });
 
 new Slick(root, {
+  signal: new AbortController().signal,
+  on: {
+    init({ slick }) {
+      type Instance = Assert<Equal<typeof slick, Slick>>;
+      type Receiver = Assert<Equal<typeof this, Slick>>;
+    },
+    afterChange({ currentSlide }) {
+      type Index = Assert<Equal<typeof currentSlide, number>>;
+    },
+  },
   onClone(clone, original, instance) {
     type Clone = Assert<Equal<typeof clone, HTMLElement>>;
     type Original = Assert<Equal<typeof original, HTMLElement>>;
@@ -55,7 +103,7 @@ new Slick(root, {
 });
 
 new Slick(root, { lazyLoad: "anticipated" })
-  .on("lazyLoaded", (_event, _instance, image, source) => {
+  .on("lazyLoaded", ({ image, source }) => {
     type Image = Assert<Equal<typeof image, HTMLImageElement>>;
     type Source = Assert<Equal<typeof source, string>>;
   });
@@ -71,6 +119,14 @@ new Slick(root, { notAnOption: true });
 slick.setOption("slidesToShow", "3");
 // @ts-expect-error invalid option key
 slick.getOption("unknown");
+const onOption = slick.getOption("on");
+const signalOption = slick.getOption("signal");
+type OnOption = Assert<Equal<typeof onOption, undefined>>;
+type SignalOption = Assert<Equal<typeof signalOption, undefined>>;
+// @ts-expect-error instance events use short names
+slick.on("slick:afterChange", () => {});
+// @ts-expect-error native subscriptions do not accept namespaces
+slick.on("afterChange.gallery", () => {});
 // @ts-expect-error invalid responsive setting
 new Slick(root, { responsive: [{ breakpoint: 768, settings: "disable" }] });
 // @ts-expect-error original slide snapshot is readonly

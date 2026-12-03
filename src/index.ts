@@ -3,8 +3,8 @@
  *
  * Provides:
  *  - Default export: the `Slick` class (modern usage: `new Slick(el, opts)`).
- *  - Named exports: `Slick`, `SlickOptions`, `SlickResponsiveBlock`,
- *    `JQuerySlickOptions`, `JQuerySlick`.
+ *  - Named exports include `Slick`, options and event types, and the
+ *    jQuery compatibility types.
  */
 
 export {
@@ -13,6 +13,7 @@ export {
   type JQuerySlickOptions,
   type JQuerySlickResponsiveBlock,
   Slick,
+  type SlickEvent,
   type SlickEventMap,
   type SlickDomContent,
   type SlickFilter,

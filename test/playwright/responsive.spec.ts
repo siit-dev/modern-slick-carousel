@@ -23,10 +23,9 @@ test("responsive unslick destroys slider on viewport resize", async ({ page }) =
   await page.goto("/test/playwright/fixtures/responsive.html");
   const root = page.locator("#responsive-unslick");
   await expect(root).toHaveClass(/slick-initialized/);
-  await root.evaluate(root => {
-    root.addEventListener("unslick", event => {
-      const { detail } = event as CustomEvent<[unknown, number]>;
-      root.setAttribute("data-unslick-breakpoint", String(detail[1]));
+  await root.evaluate((root: HTMLElement) => {
+    root.addEventListener("slick:unslick", event => {
+      root.setAttribute("data-unslick-breakpoint", String(event.detail.breakpoint));
     }, { once: true });
   });
 

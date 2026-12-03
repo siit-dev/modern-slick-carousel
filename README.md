@@ -47,10 +47,11 @@ The stylesheets are also exported at the legacy `slick/slick.css` and
 ## Native usage
 
 ```html
-<div class="carousel">
+<div class="js-carousel">
   <div>First slide</div>
   <div>Second slide</div>
   <div>Third slide</div>
+  <div>Fourth slide</div>
 </div>
 ```
 
@@ -59,37 +60,41 @@ import Slick from "@smartimpact-it/modern-slick-carousel";
 import "@smartimpact-it/modern-slick-carousel/slick.css";
 import "@smartimpact-it/modern-slick-carousel/slick-theme.css";
 
-const element = document.querySelector<HTMLElement>(".carousel");
-
-if (element) {
-  const slick = new Slick(element, {
-    rows: 0,
-    slidesToShow: 2,
-    slidesToScroll: 1,
-    dots: true,
-    responsive: [
-      { breakpoint: 768, settings: { slidesToShow: 1 } },
-    ],
-  });
-
-  slick.on("afterChange", (_event, instance, index) => {
-    console.log(instance.element, index);
-  });
-
-  slick.slickGoTo(1);
-  // Call slick.destroy() when the component is removed.
-}
+Slick.init(".js-carousel", { slidesToShow: 3 });
 ```
 
-The constructor accepts an element or a selector (the first matching element).
-Create a separate instance for each carousel. It initializes synchronously,
-throws for a missing target or a target already initialized, and accepts
-`Partial<SlickOptions>`. Store the instance in the component that owns it.
+`Slick.init(element, options?)` returns one instance. A selector, array-like
+collection or iterable returns an array of instances. The list is snapshotted
+before initialization, so you can pass live collections. A selector with no
+matches returns `[]`. An invalid selector throws.
+
+`Slick.getOrCreateInstance(target, options?)` resolves one root and reuses an
+instance of the same class. Options apply only on creation. A missing root or
+an instance of a different Slick class throws.
+
+`new Slick(root, options?)` initializes synchronously and throws for a missing
+or already initialized root. The constructor, `getOrCreateInstance()` and
+`getInstance()` use the first match when given a selector. `getInstance()`
+returns `undefined` when there is no live instance on that root. For a known
+HTML root, you can also use its typed instance property.
+
+```ts
+const root = document.querySelector<HTMLElement>(".js-carousel");
+if (root) {
+  root.slick?.next();
+}
+```
 
 Options are merged in this order: defaults, constructor settings, and then
 the root's optional JSON `data-slick` attribute (highest priority). Functions
 and element references must be supplied in JavaScript. Malformed JSON is
 ignored; supply valid option values.
+
+Pass `signal` to tie the instance to an `AbortController`. Aborting destroys the
+carousel. A signal already aborted at construction returns a destroyed instance
+without changing the DOM or dispatching initialization events. Pass `on` and
+`signal` in the JavaScript creation options. Both are ignored in `data-slick`
+and responsive settings, and `getOption()` returns `undefined` for both.
 
 ### Lifecycle
 
@@ -103,8 +108,7 @@ ignored; supply valid option values.
   destroyed instance; create a new one.
 - Use native component lifecycle callbacks (for example, a custom element's
   `connectedCallback` and `disconnectedCallback`) to manage the instance and
-  application-owned listeners. In Shopify, do the same for theme editor section
-  load/unload.
+  application-owned listeners.
 - `element` returns the root; `slides` returns a read-only array snapshot of the
   currently managed original slide elements (excluding loop clones). Do not
   mutate the internal `$slider`, `$slides`, `$list`, `$slideTrack` or other
@@ -266,7 +270,7 @@ getters. Use `getOption()` and `setOption()` to read and update options.
 | `setPosition()` | Same | Recalculate dimensions and position. |
 | `refresh()` | — | Rebuild the carousel with its current options. |
 | `getSlick()` | Same | Return the instance. |
-| `Slick.getInstance(root)` | — | Look up the live instance on that root, or return `undefined`. |
+| `Slick.getInstance(target)` | — | Look up the live instance on a root or first selector match. |
 | `destroy()` | — | Tear down the carousel. |
 | `unslick()` | Same | Emit unslick and tear down the carousel. |
 | `getOriginalSlide(slide)` | — | Resolve a loop clone to its original slide. |
@@ -329,69 +333,63 @@ slick.setOption({ dots: true, arrows: false }, true);
 
 ## Events
 
-The native API dispatches bubbling `CustomEvent`s on the root element.
-`detail` is an array containing the instance followed by event-specific
-arguments. `SlickEventMap` defines the payload tuples in TypeScript.
+`Slick` dispatches bubbling, non-cancelable `slick:<name>` events on the root.
+Every event carries a typed `detail` object. `SlickEventMap` maps short names to
+details, and `SlickEvent<"afterChange">` types a full DOM event.
 
-| Event | `detail` |
+| Short name | `detail` |
 | --- | --- |
-| `init` | `[slick]` |
-| `reInit` | `[slick]` |
-| `destroy` | `[slick]` |
-| `unslick` | `[slick, breakpoint?]` |
-| `breakpoint` | `[slick, breakpoint]` (number or null) |
-| `setPosition` | `[slick]` |
-| `beforeChange` | `[slick, currentSlide, nextSlide]` |
-| `afterChange` | `[slick, currentSlide]` |
-| `swipe`, `edge` | `[slick, direction]` |
-| `lazyLoaded`, `lazyLoadError` | `[slick, HTMLImageElement, source]` |
-| `allImagesLoaded` | `[slick]` (progressive mode) |
+| `init`, `reInit`, `destroy`, `setPosition` | `{ slick }` |
+| `unslick`, `breakpoint` | `{ slick, breakpoint }`, with `breakpoint` set to a number or `null` |
+| `beforeChange` | `{ slick, currentSlide, nextSlide }` |
+| `afterChange` | `{ slick, currentSlide }` |
+| `swipe`, `edge` | `{ slick, direction }`, with `"left"`, `"right"`, `"up"` or `"down"` |
+| `lazyLoaded`, `lazyLoadError` | `{ slick, image, source }`, with `image` typed as `HTMLImageElement` |
+| `allImagesLoaded` | `{ slick }` in progressive lazy-load mode |
 
-Register native listeners before construction to receive synchronous
-initialization events. Because events bubble, check their target when nesting
-carousels.
+Use the `on` option to listen from the start of setup, including the first
+`setPosition` and synchronous `init`. This example takes an uninitialized
+root and an abort signal owned by the caller.
 
 ```ts
-import Slick, { type SlickEventMap } from "@smartimpact-it/modern-slick-carousel";
-
-element.addEventListener("init", (event) => {
-  if (event.target !== element) return;
-  const [slick] = (event as CustomEvent<SlickEventMap["init"]>).detail;
-  console.log(slick.element);
-});
-
-const slick = new Slick(element);
-```
-
-After construction, the instance also supports typed `on(event, handler)`
-and `off(event?, handler?)`. The callback receives the native event followed
-by its payload arguments:
-
-```ts
-function onChange(
-  event: CustomEvent<SlickEventMap["afterChange"]>,
-  instance: Slick,
-  index: number,
-) {
-  if (event.target !== instance.element) return;
-  console.log(index);
+function mountCarousel(root: HTMLElement, signal: AbortSignal) {
+  const slick = new Slick(root, {
+    on: { afterChange: ({ currentSlide }) => {} },
+    signal,
+  });
+  return slick;
 }
-
-slick.on("afterChange", onChange);
-// Later:
-slick.off("afterChange", onChange);
 ```
 
-Use `addEventListener` and `removeEventListener` for general DOM event handling.
-Application-owned listeners should be removed as part of the application
-component's lifecycle.
+On an existing instance, `slick.on(name, handler, { once, signal })` returns
+an unsubscribe function. Both options are optional. The handler receives
+`detail` and runs with `this` set to the instance. Instance subscriptions
+receive only that instance's events, survive refreshes, and are removed after
+`destroy` is delivered. Use `off(name, handler)` to remove one registration,
+`off(name)` to remove all handlers for that name, or `off()` to remove all
+instance subscriptions.
+
+```ts
+const unsubscribe = slick.on("afterChange", ({ currentSlide }) => {
+  console.log(currentSlide);
+});
+unsubscribe();
+```
+
+Use DOM listeners when you want bubbling, such as delegation across several
+carousels. Register before construction to catch synchronous setup events.
+With an HTML root, TypeScript infers the event from its prefixed name.
+
+```ts
+root.addEventListener("slick:afterChange", (e) => e.detail.currentSlide);
+```
 
 ## Migration from Slick 1.8.1
 
 | jQuery integration | Native integration |
 | --- | --- |
-| `$(root).slick(options)` | `new Slick(root, options)` |
-| `$(root).slick("getSlick")` | `Slick.getInstance(root)`, or store the instance at construction. |
+| `$(root).slick(options)` | `Slick.init(root, options)` |
+| `$(root).slick("getSlick")` | `root.slick` or `Slick.getInstance(root)` |
 | `$(root).slick("slickNext")` | `slick.next()` |
 | `$(root).slick("unslick")` | `slick.unslick()` |
 | `$(root).on("afterChange", handler)` | `slick.on("afterChange", handler)` or a native listener. |
@@ -400,8 +398,8 @@ component's lifecycle.
 
 Existing Slick class names and the generated list/track/slide structure are
 retained. Test actual integrations rather than assuming exact DOM parity.
-Preserve application-specific event relays (such as the Shopify themes'
-`slick:*` events), lazy initialization and responsive re-creation.
+Preserve application-specific lazy initialization and responsive re-creation.
+Replace redundant event relays with the built-in `slick:*` DOM events.
 
 Infinite mode copies form controls with their `name` attributes intact.
 Checking a radio in a clone can uncheck an original radio of the same name
@@ -443,8 +441,9 @@ a global jQuery. It does not replace an existing `$.fn.slick` by default.
 For a lazy-loader placeholder, explicitly use
 `registerJQueryPlugin($, { replaceExisting: true })` before marking the module
 loaded. Never use that option to replace a live upstream carousel.
-The bridge forwards lazy-load image arguments as jQuery collections; it is
-not a general-purpose jQuery compatibility layer.
+The bridge triggers the legacy short event names with their positional
+arguments, including jQuery collections for lazy-load images. jQuery
+namespaces such as `afterChange.gallery` work as usual.
 
 ## Development
 

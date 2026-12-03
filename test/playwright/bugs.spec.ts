@@ -186,19 +186,19 @@ test("02 a thrown paging callback rolls back init and allows retry", async ({
 
 test("02 navigation requested from setPosition runs in order after init", async ({ page }) => {
   await page.goto(fixture);
-  const events = await page.locator(root).evaluate(async (element) => {
+  const events = await page.locator(root).evaluate(async (element: HTMLElement) => {
     const path = "/dist/modern-slick.js";
     const { default: Slick }: typeof import("../../dist/modern-slick.js") = await import(path);
     const events: string[] = [];
-    element.addEventListener("setPosition", (event) => {
-      const [slick] = (event as CustomEvent<[InstanceType<typeof Slick>]>).detail;
+    element.addEventListener("slick:setPosition", (event) => {
+      const { slick } = event.detail;
       slick.next();
       slick.slickNext();
       events.push(`setPosition:${slick.getCurrent()}`);
     }, { once: true });
-    element.addEventListener("init", () => events.push("init"));
-    element.addEventListener("afterChange", (event) => {
-      events.push(`afterChange:${(event as CustomEvent).detail[1]}`);
+    element.addEventListener("slick:init", () => events.push("init"));
+    element.addEventListener("slick:afterChange", (event) => {
+      events.push(`afterChange:${event.detail.currentSlide}`);
     });
     new Slick(element, { rows: 0, speed: 0, infinite: false });
     return events;
@@ -208,19 +208,19 @@ test("02 navigation requested from setPosition runs in order after init", async 
 
 test("02 destroying from setPosition aborts setup and releases registration", async ({ page }) => {
   await page.goto(fixture);
-  const result = await page.locator(root).evaluate(async (element) => {
+  const result = await page.locator(root).evaluate(async (element: HTMLElement) => {
     const path = "/dist/modern-slick.js";
     const { default: Slick }: typeof import("../../dist/modern-slick.js") = await import(path);
     const before = element.outerHTML;
     const original = Array.from(element.childNodes);
     const events: string[] = [];
-    element.addEventListener("setPosition", (event) => {
-      const [slick] = (event as CustomEvent<[InstanceType<typeof Slick>]>).detail;
+    element.addEventListener("slick:setPosition", (event) => {
+      const { slick } = event.detail;
       slick.next();
       slick.destroy();
     }, { once: true });
     for (const name of ["init", "beforeChange", "afterChange", "destroy"]) {
-      element.addEventListener(name, () => events.push(name));
+      element.addEventListener(`slick:${name}`, () => events.push(name));
     }
     const slick = new Slick(element, { rows: 2, rtl: true, autoplay: true });
     return {
