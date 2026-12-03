@@ -1,0 +1,481 @@
+:root {
+  --blue: #3498db;
+  --ink: #112b42;
+  --strong-blue: #155683;
+  --pale-blue: #eaf5fc;
+  --line: #c6dce9;
+  --paper: #fff;
+  --orange: #a4440c;
+  --body-font: system-ui, sans-serif;
+  --heading-font: "Avenir Next", ui-rounded, system-ui, sans-serif;
+  --code-font: ui-monospace, SFMono-Regular, Consolas, monospace;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font: 1rem/1.6 var(--body-font);
+}
+
+.wrap {
+  width: min(600px, calc(100% - clamp(3.75rem, 11vw, 5rem)));
+  margin-inline: auto;
+}
+
+a {
+  color: var(--strong-blue);
+  text-underline-offset: 0.2em;
+}
+
+:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 3px;
+}
+
+.skip-link {
+  position: absolute;
+  z-index: 2;
+  inset-block-start: 0.75rem;
+  inset-inline-start: 0.75rem;
+  padding: 0.5rem 1rem;
+  background: var(--paper);
+  transform: translateY(calc(-100% - 1rem));
+}
+
+.skip-link:focus {
+  transform: none;
+}
+
+.site-header {
+  padding-block: clamp(2.75rem, 8vw, 5rem) 2rem;
+  text-align: center;
+}
+
+h1,
+h2,
+h3 {
+  font-family: var(--heading-font);
+  line-height: 1.2;
+}
+
+h1 {
+  margin: 0;
+  color: var(--strong-blue);
+  font-size: clamp(2.125rem, 7vw, 3.125rem);
+  font-weight: 800;
+  letter-spacing: -0.035em;
+  overflow-wrap: anywhere;
+}
+
+h3 {
+  margin-block: 1.75rem 0.5rem;
+  font-size: 1.25rem;
+}
+
+p {
+  margin-block: 0.75rem 1rem;
+}
+
+.tagline {
+  margin-block: 0.625rem 0.875rem;
+  font-size: 1.125rem;
+}
+
+.version {
+  display: inline-block;
+  padding: 0.15rem 0.65rem;
+  border-radius: 1rem;
+  background: var(--pale-blue);
+  color: var(--strong-blue);
+  font: 700 0.875rem/1.5 var(--code-font);
+}
+
+.site-nav {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.25rem 0.5rem;
+  margin-block-start: 1.5rem;
+  padding-block-start: 1rem;
+  border-block-start: 1px solid var(--line);
+}
+
+.site-nav a {
+  padding: 0.3rem 0.5rem;
+  font-weight: 650;
+}
+
+.site-nav a:hover,
+.footer-links a:hover {
+  background: var(--pale-blue);
+}
+
+.band {
+  padding-block: clamp(2.5rem, 6vw, 4rem);
+}
+
+.band-blue {
+  background: var(--blue);
+}
+
+.band-blue a {
+  color: var(--ink);
+}
+
+.section-title {
+  margin: 0 0 1.5rem;
+  color: var(--strong-blue);
+  font-size: clamp(2rem, 5vw, 2.5rem);
+  text-align: center;
+}
+
+.band-blue .section-title,
+.band-blue .demo > h2 {
+  color: var(--paper);
+}
+
+ul {
+  padding-inline-start: 1.35rem;
+}
+
+li + li {
+  margin-block-start: 0.25rem;
+}
+
+#features {
+  padding-block-end: 2rem;
+}
+
+.feature-list {
+  margin-block: 0;
+  color: var(--paper);
+  /* Large, bold type keeps white text legible on Slick blue. */
+  font-size: 1.1875rem;
+  font-weight: 700;
+}
+
+.feature-list code {
+  font-size: inherit;
+}
+
+#demos {
+  --slick-arrow-color: var(--ink);
+  --slick-dot-color: var(--ink);
+  --slick-dot-color-active: var(--paper);
+  --slick-dot-character: "○";
+  --slick-dot-character-active: "●";
+  --slick-dot-size: 15px;
+  --slick-opacity-default: 1;
+  --slick-opacity-not-active: 0.9;
+  padding-block-start: 2rem;
+}
+
+#demos > .wrap {
+  padding-block-start: 2rem;
+  border-block-start: 1px solid rgb(17 43 66 / 35%);
+}
+
+.demo + .demo {
+  margin-block-start: 2.25rem;
+  padding-block-start: 2rem;
+  border-block-start: 1px solid rgb(17 43 66 / 35%);
+}
+
+.demo > h2 {
+  margin: 0 0 0.875rem;
+  font-size: 1.5rem;
+}
+
+.demo-slider h3 {
+  display: grid;
+  min-height: var(--slide-height, 100px);
+  place-items: center;
+  margin: 0.375rem;
+  background: var(--paper);
+  color: var(--strong-blue);
+  font-size: 2.25rem;
+  font-weight: 750;
+}
+
+.image-slides img {
+  width: calc(100% - 0.75rem);
+  height: auto;
+  margin: 0.375rem;
+  border: 5px solid var(--paper);
+  background: var(--pale-blue);
+}
+
+.centered-slides .slick-slide h3 {
+  opacity: 0.8;
+  transform: scale(0.94);
+}
+
+.centered-slides .slick-current h3 {
+  color: var(--orange);
+  opacity: 1;
+  transform: scale(1.05);
+}
+
+.slider-nav {
+  margin-block-start: 0.5rem;
+}
+
+.slider-nav h3 {
+  min-height: 72px;
+  cursor: pointer;
+}
+
+.destroy-slider:not(.slick-initialized) {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.demo-slider :is(.slick-prev, .slick-next) {
+  z-index: 1;
+  width: 26px;
+  height: 36px;
+}
+
+.demo-slider .slick-prev {
+  inset-inline-start: -26px;
+  inset-inline-end: auto;
+}
+
+.demo-slider .slick-next {
+  inset-inline-end: -26px;
+  inset-inline-start: auto;
+}
+
+.demo-slider .slick-arrow::before {
+  font-weight: 700;
+}
+
+.demo-slider .slick-disabled::before {
+  opacity: 0.4;
+}
+
+.demo-slider.slick-dotted.slick-slider {
+  margin-block-end: 2rem;
+}
+
+.demo-slider .slick-dots {
+  bottom: -28px;
+}
+
+.demo-slider .slick-dots li {
+  margin: 0 2px;
+}
+
+.demo-slider .slick-dots :is(li, button),
+.demo-slider .slick-dots button::before {
+  width: 24px;
+  height: 24px;
+  line-height: 24px;
+}
+
+.demo-slider :is(.slick-prev, .slick-next, .slick-list, .slick-dots button):focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+
+.demo-controls {
+  display: grid;
+  gap: 0.5rem;
+  margin-block: 1rem;
+}
+
+.demo-controls button {
+  width: 100%;
+  min-height: 2.75rem;
+  padding: 0.5rem;
+  border: 1px solid var(--ink);
+  border-radius: 0.2rem;
+  background: var(--strong-blue);
+  color: var(--paper);
+  cursor: pointer;
+  font: 650 1rem/1.4 var(--body-font);
+}
+
+.demo-controls button:hover:enabled {
+  background: var(--ink);
+}
+
+.demo-controls button:disabled {
+  background: var(--pale-blue);
+  color: var(--strong-blue);
+  cursor: default;
+  opacity: 0.7;
+}
+
+.event-log {
+  margin-block: 0.875rem 1rem;
+  padding: 0.6rem 0.875rem;
+  border-inline-start: 3px solid var(--strong-blue);
+  background: var(--pale-blue);
+}
+
+.event-log p {
+  margin-block: 0 0.25rem;
+  font-weight: 650;
+}
+
+.event-log ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font: 0.875rem/1.5 var(--code-font);
+}
+
+.demos-end {
+  margin: 2.25rem 0 0;
+  color: var(--paper);
+  font-size: 1.5rem;
+  font-weight: 700;
+  text-align: center;
+}
+
+pre {
+  margin-block: 1rem 1.25rem;
+  padding: 0.875rem 1rem;
+  overflow-x: auto;
+  border: 1px solid var(--line);
+  border-radius: 0.25rem;
+  background: var(--pale-blue);
+  color: var(--ink);
+  font: 0.875rem/1.6 var(--code-font);
+}
+
+code {
+  font-family: var(--code-font);
+  font-size: 0.9em;
+}
+
+pre code {
+  font-size: inherit;
+}
+
+.reference {
+  width: 100%;
+  margin-block: 1.5rem;
+  border-collapse: collapse;
+  table-layout: fixed;
+  background: var(--paper);
+  color: var(--ink);
+  font-size: 0.9375rem;
+  overflow-wrap: anywhere;
+}
+
+.reference thead {
+  background: var(--strong-blue);
+  color: var(--paper);
+}
+
+.reference tr > * {
+  padding: 0.625rem;
+  border-block-end: 1px solid var(--line);
+  text-align: start;
+  vertical-align: top;
+}
+
+.reference tbody tr:nth-child(even) {
+  background: var(--pale-blue);
+}
+
+.reference :is(th, td) code {
+  color: var(--strong-blue);
+}
+
+.reference:not(.migration) thead th:first-child {
+  width: 23%;
+}
+
+.options thead th:nth-child(2) {
+  width: 22%;
+}
+
+.options thead th:nth-child(3),
+.methods thead th:nth-child(2) {
+  width: 19%;
+}
+
+.events thead th:nth-child(2),
+.methods thead th:nth-child(3) {
+  width: 28%;
+}
+
+.properties dt {
+  margin-block-start: 0.75rem;
+  font-weight: 700;
+}
+
+.properties dd {
+  margin-inline-start: 0;
+}
+
+.site-footer {
+  padding-block: 1.5rem;
+  text-align: center;
+}
+
+.footer-links {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 1rem;
+}
+
+@media (max-width: 48rem) {
+  .reference thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .reference,
+  .reference tbody :is(tr, th, td) {
+    display: block;
+    background: transparent;
+  }
+
+  .reference tbody {
+    display: grid;
+    gap: 0.625rem;
+  }
+
+  .reference tbody tr {
+    padding: 0.625rem 0.875rem;
+    border: 1px solid var(--line);
+    background: var(--paper);
+  }
+
+  .reference tbody tr > * {
+    padding: 0.2rem 0;
+    border: 0;
+  }
+
+  .reference td::before {
+    display: block;
+    color: var(--strong-blue);
+    content: attr(data-label);
+    font-size: 0.8125rem;
+    font-weight: 700;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  html {
+    scroll-behavior: smooth;
+  }
+
+  .centered-slides .slick-slide h3 {
+    transition: transform 200ms ease, opacity 200ms ease;
+  }
+}

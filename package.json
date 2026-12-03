@@ -52,6 +52,8 @@
   },
   "scripts": {
     "build": "tsup",
+    "docs:build": "npm run build && node scripts/build-docs.mjs",
+    "docs:serve": "node scripts/serve-docs.mjs",
     "prepack": "npm run build",
     "benchmark:core": "npm run build && node test/playwright/run-core-benchmark.mjs",
     "typecheck": "tsc --noEmit",
@@ -60,6 +62,7 @@
     "dev": "tsup --watch",
     "pretest": "npm run build",
     "test": "tsx test/smoke.test.mts && tsx test/demo.test.mts && node test/ssr.test.mjs",
+    "pretest:playwright": "npm run docs:build",
     "test:playwright": "playwright test",
     "lint:package": "publint --strict && attw --pack --profile esm-only --entrypoints . ./jquery ./element"
   },
