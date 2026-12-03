@@ -2,8 +2,11 @@ name: CI
 
 on:
   push:
-    branches: [ master, main ]
+    branches: [master, main]
   pull_request:
+
+permissions:
+  contents: read
 
 jobs:
   test:
@@ -11,9 +14,9 @@ jobs:
     runs-on: ubuntu-24.04
 
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
 
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: 24
           cache: npm
@@ -33,14 +36,14 @@ jobs:
       - name: Unit tests
         run: npm test
 
+      - name: Bundle size
+        run: npm run size
+
       - name: Package contents
         run: npm pack --dry-run
 
-      - name: Lint package (publint)
-        run: npx --yes publint --strict
-
-      - name: Check published types (are-the-types-wrong)
-        run: npx --yes @arethetypeswrong/cli --pack --profile esm-only --entrypoints . ./full ./jquery
+      - name: Lint package (publint, are-the-types-wrong)
+        run: npm run lint:package
 
       - name: Install Playwright browsers
         run: npx playwright install --with-deps chromium firefox webkit
@@ -50,7 +53,7 @@ jobs:
 
       - name: Upload test results
         if: failure()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: playwright-test-results
           path: test-results/

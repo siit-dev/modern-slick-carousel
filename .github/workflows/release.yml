@@ -1,9 +1,14 @@
-name: Release & Publish
+name: Release
 
-# Publishes to npm on a pushed `v*` tag using npm trusted publishing (OIDC).
-# No NPM_TOKEN secret is used: configure the trusted publisher on npmjs.com
-# (package settings -> Trusted Publisher -> GitHub Actions) with
-# organization `siit-dev`, repository `modern-slick`, workflow `release.yml`.
+# Publishes to npm when a `v*` tag is pushed, with npm trusted publishing (OIDC, no token).
+#
+# npm side (package settings -> Trusted Publisher -> GitHub Actions):
+#   organization `siit-dev`, repository `modern-slick-carousel`,
+#   workflow `release.yml`, environment `npm`.
+#
+# The tarball is built, tested and packed in an unprivileged job. Only the
+# `publish` job can request an OIDC token, and it publishes that exact artifact.
+# Prerelease versions (with a `-`) are published under the `next` dist-tag.
 
 on:
   push:
@@ -14,17 +19,25 @@ permissions:
   contents: read
 
 jobs:
-  test:
-    name: Test
+  build:
+    name: Test and pack
     runs-on: ubuntu-24.04
 
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
 
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: 24
           cache: npm
+
+      - name: Verify tag matches package version
+        run: |
+          PKG_VERSION="v$(node -p "require('./package.json').version")"
+          if [ "$PKG_VERSION" != "$GITHUB_REF_NAME" ]; then
+            echo "Tag $GITHUB_REF_NAME does not match package.json version $PKG_VERSION" >&2
+            exit 1
+          fi
 
       - name: Install dependencies
         run: npm ci
@@ -41,73 +54,80 @@ jobs:
       - name: Unit tests
         run: npm test
 
+      - name: Lint package (publint, are-the-types-wrong)
+        run: npm run lint:package
+
       - name: Install Playwright browsers
         run: npx playwright install --with-deps chromium firefox webkit
 
       - name: Playwright tests
         run: npm run test:playwright
 
-      - name: Upload test results
-        if: failure()
-        uses: actions/upload-artifact@v7
+      - name: Pack the tested build
+        run: |
+          npm run build
+          npm pack --ignore-scripts
+          ls -l ./*.tgz
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: playwright-test-results
-          path: test-results/
+          name: package
+          path: ./*.tgz
+          if-no-files-found: error
           retention-days: 7
 
-  release:
-    name: Release & Publish
+  publish:
+    name: Publish to npm
+    needs: build
     runs-on: ubuntu-24.04
-    needs: test
+    environment: npm
     permissions:
-      contents: write # GitHub Release
+      contents: read
       id-token: write # npm trusted publishing (OIDC)
 
     steps:
-      - uses: actions/checkout@v6
-
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: 24
           registry-url: "https://registry.npmjs.org"
-          cache: npm
 
-      # Trusted publishing needs npm >= 11.5.1.
-      - name: Update npm
-        run: npm install -g npm@latest
+      # Trusted publishing needs npm >= 11.5.1; pin the tested version.
+      - name: Install npm
+        run: npm install -g npm@11.21.3
 
-      - name: Verify tag matches package version
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: package
+
+      - name: Publish the tarball
         run: |
-          PKG_VERSION="v$(node -p "require('./package.json').version")"
-          if [ "$PKG_VERSION" != "$GITHUB_REF_NAME" ]; then
-            echo "Tag $GITHUB_REF_NAME does not match package.json version $PKG_VERSION" >&2
-            exit 1
-          fi
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Build
-        run: npm run build
-
-      - name: Publish to npm
-        run: |
-          NAME="$(node -p "require('./package.json').name")"
-          VERSION="$(node -p "require('./package.json').version")"
-          # The first release of a new package is published manually (trusted
-          # publishing can only be configured once the package exists).
+          TGZ="$(ls ./*.tgz)"
+          NAME="$(tar -xOzf "$TGZ" package/package.json | node -p "JSON.parse(require('fs').readFileSync(0, 'utf8')).name")"
+          VERSION="$(tar -xOzf "$TGZ" package/package.json | node -p "JSON.parse(require('fs').readFileSync(0, 'utf8')).version")"
           if npm view "$NAME@$VERSION" version >/dev/null 2>&1; then
             echo "$NAME@$VERSION is already on npm; skipping publish."
             exit 0
           fi
-          if [[ "$GITHUB_REF_NAME" == *-* ]]; then
-            npm publish --access public --tag next
+          if [[ "$VERSION" == *-* ]]; then
+            npm publish "$TGZ" --access public --provenance --tag next
           else
-            npm publish --access public
+            npm publish "$TGZ" --access public --provenance
           fi
 
-      - name: Create GitHub Release
-        uses: softprops/action-gh-release@v3
+  github-release:
+    name: GitHub Release
+    needs: publish
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+
+    steps:
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: package
+
+      - uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3
         with:
           generate_release_notes: true
           prerelease: ${{ contains(github.ref_name, '-') }}
+          files: ./*.tgz
