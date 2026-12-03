@@ -7,8 +7,10 @@ test("element navigation keeps exact alignment on a partial infinite page", asyn
   await mount(page, `<div id="element-navigation" style="width: 240px">
     <div>A</div><div>B</div><div>C</div><div>D</div><div>E</div>
   </div>`, { rows: 0, speed: 0, slidesToShow: 2, slidesToScroll: 2 });
-  const state = await page.locator(selector).evaluate((root: HTMLElement) => {
-    const slick = root.slick!;
+  const state = await page.locator(selector).evaluate(async (root: HTMLElement) => {
+    const path = "/dist/modern-slick.js";
+    const { default: Slick } = await import(path);
+    const slick = Slick.getInstance(root)!;
     slick.goTo(slick.slides[4], true).setPosition();
     return {
       index: slick.currentSlide,

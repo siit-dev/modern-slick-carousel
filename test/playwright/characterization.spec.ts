@@ -157,6 +157,7 @@ test.describe("autoplay", () => {
 
       await page.clock.runFor(autoplaySpeed * 2);
       expect(await current(page, id)).toBe(0);
+      expect(await page.evaluate((id) => window.__slicks.get(id)!.instance.paused, id)).toBe(false);
 
       if (option === "pauseOnFocus") await page.locator("#outside").focus();
       else await page.locator("#outside").hover();

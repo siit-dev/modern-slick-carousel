@@ -19,11 +19,8 @@
 
     margin: 0;
     padding: 0;
+    /* Horizontal swiping is the default; Slick sets pan-x inline for verticalSwiping. */
     touch-action: pan-y;
-}
-.slick-vertical > .slick-list
-{
-    touch-action: pan-x;
 }
 .slick-list:focus-visible
 {

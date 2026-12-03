@@ -164,15 +164,19 @@ test("destroy cancels a queued resize and disconnects both observers", async ({ 
     intersection: baseline.observers.intersection + 1,
     mutation: baseline.observers.mutation,
   });
-  const queued = await page.evaluate(() => new Promise<number>((resolve) => {
-    const root = document.querySelector<HTMLElement>("#carousel")!;
-    window.addEventListener("test:resize-delivered", () => {
-      const queued = window.__slickResources!.read().timers.frames;
-      root.slick!.destroy();
-      resolve(queued);
-    }, { once: true });
-    document.querySelector<HTMLElement>("#container")!.style.width = "360px";
-  }));
+  const queued = await page.evaluate(async () => {
+    const path = "/dist/modern-slick.js";
+    const { default: Slick } = await import(path);
+    const root = document.querySelector("#carousel")!;
+    return new Promise<number>((resolve) => {
+      window.addEventListener("test:resize-delivered", () => {
+        const queued = window.__slickResources!.read().timers.frames;
+        Slick.getInstance(root)!.destroy();
+        resolve(queued);
+      }, { once: true });
+      document.querySelector<HTMLElement>("#container")!.style.width = "360px";
+    });
+  });
   expect(queued).toBe(baseline.timers.frames + 1);
   expect(await resources()).toEqual(baseline);
   expect(await page.evaluate((id) => window.__slicks.get(id)!.instance.destroyed, id)).toBe(true);

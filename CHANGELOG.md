@@ -7,6 +7,9 @@ This project follows [Semantic Versioning](https://semver.org/).
 
 ### Breaking changes
 
+- Use `Slick.getInstance(root)` in place of `root.slick`. The runtime property
+  and its global `HTMLElement` type augmentation were removed so custom elements
+  can declare and manage their own `slick` fields.
 - Native DOM events use `slick:<name>`. They bubble without cancellation, and
   their `detail` is an object with named fields rather than a positional array.
   `SlickEventMap` now describes those objects. The jQuery `unslick` command
@@ -52,8 +55,10 @@ This project follows [Semantic Versioning](https://semver.org/).
 - `Slick.init()` initializes one root or a snapshot of matching roots.
   `Slick.getOrCreateInstance()` reuses instances of the same class.
   `Slick.getInstance()` also accepts selectors.
-- Typed `root.slick` and `slick:*` HTML element listeners are available from the
-  core entry, along with the `SlickEvent<K>` type.
+- Typed `slick:*` HTML element listeners are available from the core entry,
+  along with the `SlickEvent<K>` type.
+- The read-only `paused` getter reports a manual pause or disabled effective
+  autoplay. Hover, focus, swipe and `pauseOnOutOfView` leave it unchanged.
 - Pass `on` to subscribe during setup and `signal` to destroy the carousel on
   abort. Instance subscriptions also support `once` and an abort signal.
 - `goTo(element)` selects the exact index of the closest managed slide,

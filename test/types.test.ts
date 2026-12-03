@@ -25,6 +25,7 @@ type Slides = Assert<Equal<typeof slick.slides, readonly HTMLElement[]>>;
 type SlideCount = Assert<Equal<typeof slick.slideCount, number>>;
 type CurrentSlide = Assert<Equal<typeof slick.currentSlide, number>>;
 type Animating = Assert<Equal<typeof slick.animating, boolean>>;
+type Paused = Assert<Equal<typeof slick.paused, boolean>>;
 type Destroyed = Assert<Equal<typeof slick.destroyed, boolean>>;
 const coreInstance = Slick.getInstance(root);
 const selectorInstance = Slick.getInstance(".carousel");
@@ -32,8 +33,22 @@ const jqueryInstance = JQuerySlick.getInstance(root);
 type CoreInstance = Assert<Equal<typeof coreInstance, Slick | undefined>>;
 type SelectorInstance = Assert<Equal<typeof selectorInstance, Slick | undefined>>;
 type JQueryInstance = Assert<Equal<typeof jqueryInstance, Slick | undefined>>;
-type RootInstance = Assert<Equal<typeof root.slick, Slick | undefined>>;
-root.slick?.next();
+type NoGlobalSlick = Assert<Equal<Extract<keyof HTMLElement, "slick">, never>>;
+coreInstance?.next();
+
+class CarouselElement extends HTMLElement {
+  private slick: Slick | undefined;
+
+  connectedCallback() {
+    this.slick = Slick.init(this);
+  }
+
+  disconnectedCallback() {
+    this.slick?.destroy();
+    this.slick = undefined;
+  }
+}
+customElements.define("carousel-element", CarouselElement);
 
 class CustomSlick extends Slick {
   customProperty = true;
@@ -60,6 +75,8 @@ const chain = customInit.next().prev().goTo(root, true).goTo(0).play().pause()
   .filterSlides("div").unfilterSlides().setOption("slidesToShow", 3)
   .setOption({ arrows: false, dots: true }).setPosition().refresh();
 type Chain = Assert<Equal<typeof chain, CustomSlick>>;
+declare const optionPatch: Partial<SlickOptions>;
+slick.setOption(optionPatch);
 type Teardown = Assert<Equal<ReturnType<Slick["destroy"]>, void>>;
 root.addEventListener("slick:afterChange", (event) => {
   type Event = Assert<Equal<typeof event, SlickEvent<"afterChange">>>;
@@ -129,6 +146,10 @@ slick.setOption("slidesToShow", "3");
 slick.setOption("slidesToShow", 3, true);
 // @ts-expect-error an object update has no refresh flag
 slick.setOption({ arrows: false }, true);
+// @ts-expect-error on is a creation-only option
+slick.setOption({ arrows: false, on: {} });
+// @ts-expect-error signal is a creation-only option
+slick.setOption({ arrows: false, signal: new AbortController().signal });
 // @ts-expect-error invalid option key
 slick.getOption("unknown");
 const onOption = slick.getOption("on");
@@ -153,6 +174,8 @@ slick.slideCount = 0;
 slick.currentSlide = 0;
 // @ts-expect-error animation state is read-only
 slick.animating = false;
+// @ts-expect-error autoplay pause state is read-only
+slick.paused = false;
 // @ts-expect-error teardown state is read-only
 slick.destroyed = false;
 // @ts-expect-error use destroyed

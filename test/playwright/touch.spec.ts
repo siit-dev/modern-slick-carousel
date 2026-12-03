@@ -43,6 +43,34 @@ test("touch swipes left and right navigate in opposite directions", async ({
   ]);
 });
 
+for (const { label, options, dx, dy, touchAction } of [
+  {
+    label: "a vertical layout swipes horizontally by default",
+    options: { vertical: true },
+    dx: -180,
+    dy: 0,
+    touchAction: "pan-y",
+  },
+  {
+    label: "verticalSwiping on a horizontal layout swipes vertically",
+    options: { verticalSwiping: true },
+    dx: 0,
+    dy: -170,
+    touchAction: "pan-x",
+  },
+]) {
+  test(`touch-action follows the swipe axis: ${label}`, async ({ page }) => {
+    await page.goto(fixture);
+    const id = await mount(page, "#carousel", { rows: 0, speed: 0, ...options });
+    const listTouchAction = await page
+      .locator("#carousel > .slick-list")
+      .evaluate((list) => (list as HTMLElement).style.touchAction);
+    expect(listTouchAction).toBe(touchAction);
+    await swipe(page, dx, dy);
+    expect(await current(page, id)).toBe(1);
+  });
+}
+
 test("a vertical touch swipe does not navigate", async ({ page }) => {
   await page.goto(fixture);
   const id = await mount(page, "#carousel", { rows: 0, speed: 0 });

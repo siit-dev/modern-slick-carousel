@@ -75,14 +75,11 @@ an instance of a different Slick class throws.
 `new Slick(root, options?)` initializes synchronously and throws for a missing
 or already initialized root. The constructor, `getOrCreateInstance()` and
 `getInstance()` use the first match when given a selector. `getInstance()`
-returns `undefined` when there is no live instance on that root. For a known
-HTML root, you can also use its typed instance property.
+returns `undefined` when there is no live instance on that root.
 
 ```ts
-const root = document.querySelector<HTMLElement>(".js-carousel");
-if (root) {
-  root.slick?.next();
-}
+const root = document.querySelector(".js-carousel");
+Slick.getInstance(root)?.next();
 ```
 
 Options are merged in this order: defaults, constructor settings, and then
@@ -296,6 +293,7 @@ Native lazy-load events include the image element.
 | `slideCount` | Count of currently managed original slides. |
 | `currentSlide` | Current slide index. |
 | `animating` | Whether a slide transition is active. |
+| `paused` | Read-only. `true` after a manual `pause()` or when effective `autoplay` is `false`. Hover (including dot hover), focus, swipe and `pauseOnOutOfView` leave it unchanged. |
 | `destroyed` | Whether the instance has been destroyed. |
 
 Every action from `next()` through `refresh()` returns the instance. Calls on
@@ -304,6 +302,10 @@ are no-ops. On a live instance, a string passed to `addSlide()` must be trusted
 HTML markup. A selector or plain text throws a `TypeError`. The `prevArrow`
 and `nextArrow` options still accept CSS selectors as well as markup or elements.
 
+`play()` clears a manual pause and enables base `autoplay`. `paused` then becomes
+`false` when effective `autoplay` is enabled. An active breakpoint can still
+disable autoplay.
+
 Numeric `goTo()` follows the carousel's navigation steps. An element target
 selects the exact index of its closest managed slide, mapping a loop clone to
 its original. Elements from another carousel, including nested carousels, and
@@ -311,7 +313,7 @@ filtered-out or detached elements are ignored. In a theme editor's block-select
 handler, pass the selected block directly.
 
 ```ts
-root.slick?.goTo(blockElement).pause();
+Slick.getInstance(root)?.goTo(blockElement).pause();
 ```
 
 ## Migrating from 3.x
@@ -320,7 +322,7 @@ root.slick?.goTo(blockElement).pause();
   and image lazy-loading is in the core. The `./jquery` entry shares that class.
 - The ES2022 bundles require Chrome 88, Firefox 90 or Safari 15.4 and later.
 - Use the native method names above on instances. Switch `getSlick()` to
-  `Slick.getInstance(root)` or `root.slick`, `getCurrent()` and
+  `Slick.getInstance(root)`, `getCurrent()` and
   `slickCurrentSlide()` to `currentSlide`, and `unslick()` to `destroy()`.
   The `unslick` event remains available for responsive `"unslick"` and the
   bridge's `unslick` command. The jQuery command table covers the legacy aliases.
@@ -450,8 +452,8 @@ root.addEventListener("slick:afterChange", (e) => e.detail.currentSlide);
 
 ## Migrating from slick-carousel
 
-Use `Slick.init(root, options)` to initialize, `root.slick` or
-`Slick.getInstance(root)` to look up an instance, and `destroy()` to tear it
+Use `Slick.init(root, options)` to initialize, `Slick.getInstance(root)` to look
+up an instance, and `destroy()` to tear it
 down. Use the native method names and `slick:*` events. Slick retains its
 main CSS classes and list/track/slide structure. For integrations that still
 call `$.fn.slick`, register the optional bridge and use the command table below.

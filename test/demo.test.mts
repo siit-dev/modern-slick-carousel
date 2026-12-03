@@ -40,7 +40,7 @@ Object.defineProperty(globalThis, "navigator", {
 (globalThis as any).requestAnimationFrame = (cb: any) =>
   dom.window.setTimeout(() => cb(performance.now()), 0);
 
-await import(pathToFileURL(path.join(root, "demo/app.mjs")).href + "?v=1");
+const { default: Slick } = await import(pathToFileURL(path.join(root, "demo/app.mjs")).href + "?v=1");
 
 // Wait one tick so the imported module can execute.
 await new Promise((r) => dom.window.setTimeout(r, 50));
@@ -75,11 +75,11 @@ sliders.forEach((s, i) => {
 // 4. The event log captures synchronous init and reads navigation details.
 const log = document.getElementById("log")!;
 assert.equal(log.textContent?.match(/\binit\b/g)?.length, sliders.length);
-const regular = document.querySelector<HTMLElement>(".regular");
-assert.ok(regular?.slick);
-const block = regular.slick.slides[4].querySelector("img")!;
-regular.slick.goTo(block, true).pause();
-assert.equal(regular.slick.currentSlide, 4);
+const regular = Slick.getInstance(document.querySelector(".regular"));
+assert.ok(regular);
+const block = regular.slides[4].querySelector("img")!;
+regular.goTo(block, true).pause();
+assert.equal(regular.currentSlide, 4);
 assert.match(log.textContent ?? "", /afterChange \{"currentSlide":4\}/);
 
 console.log(

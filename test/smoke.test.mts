@@ -76,6 +76,7 @@ const slick = new Slick(el, {
   speed: 0,
 });
 assert.equal(Slick.getInstance(el), slick);
+assert.equal("slick" in el, false);
 assert.equal(Slick.getInstance(null), undefined);
 assert.equal(Slick.getInstance(undefined), undefined);
 assert.ok(
@@ -484,9 +485,9 @@ assert.ok(
   el!.classList.contains("slick-initialized"),
   "slick init via $.fn.slick worked",
 );
-const jqSlick = el.slick;
+const jqSlick = Slick.getInstance(el);
 assert.ok(jqSlick);
-assert.equal(jqSlick.currentSlide, 0, "instance attached to element");
+assert.equal(jqSlick.currentSlide, 0, "instance registered for element");
 assert.equal($el.slick("getSlick"), jqSlick);
 assert.deepEqual(jqInitCalls, [jqSlick]);
 
@@ -502,7 +503,7 @@ el!.addEventListener("afterChange", () => legacyDOMEvents++);
 $el.slick("slickNext");
 await new Promise((r) => dom.window.setTimeout(r, 50));
 assert.equal(jqSlick.currentSlide, 1, "method invocation via plugin works");
-assert.deepEqual(jqBeforeChangeCalls, [[el!.slick, 0, 1]]);
+assert.deepEqual(jqBeforeChangeCalls, [[jqSlick, 0, 1]]);
 assert.equal(legacyDOMEvents, 0, "legacy events only reach jQuery handlers");
 assert.equal(
   jqAfterChangeCalls.length,
@@ -511,7 +512,7 @@ assert.equal(
 );
 assert.equal(
   jqAfterChangeCalls[0]?.slick,
-  el!.slick,
+  jqSlick,
   "jQuery afterChange handler received slick instance",
 );
 assert.equal(
@@ -680,12 +681,43 @@ optionsSlick.setOption({ autoplay: false, arrows: false, dots: false });
 assert.equal(rebuilds, 2, "mixed updates cause exactly one rebuild");
 assert.equal(optionRoot.querySelector(".slick-arrow, .slick-dots"), null);
 assert.throws(() => optionsSlick.setOption("on", {}), { name: "TypeError", message: /on or signal/ });
-assert.throws(() => optionsSlick.setOption({ signal: undefined, arrows: true }), TypeError);
+const lifecyclePatch: Partial<import("../dist/modern-slick.js").SlickOptions> = { signal: undefined, arrows: true };
+assert.throws(() => optionsSlick.setOption(lifecyclePatch), TypeError);
 assert.throws(() => optionsSlick.setOption("signal", new AbortController().signal), TypeError);
 assert.equal(optionsSlick.getOption("arrows"), false);
 assert.equal(rebuilds, 2);
 optionsSlick.destroy();
 console.log("  ✓ Live options keep the build, mixed options rebuild once, lifecycle options are rejected");
+
+const autoplayOff = new Slick(makeCarousel(3), { rows: 0, speed: 0 });
+assert.equal(autoplayOff.paused, true, "autoplay is off by default");
+autoplayOff.play();
+assert.equal(autoplayOff.paused, false, "play enables autoplay from the default state");
+autoplayOff.destroy();
+
+const autoplayRoot = makeCarousel(3);
+const autoplayOn = new Slick(autoplayRoot, { rows: 0, speed: 0, autoplay: true });
+assert.equal(autoplayOn.paused, false);
+autoplayRoot.querySelector(".slick-list")!.dispatchEvent(new dom.window.MouseEvent("mouseenter"));
+assert.equal(autoplayOn.paused, false, "hover leaves the public pause state unchanged");
+autoplayOn.setOption("autoplay", false);
+assert.equal(autoplayOn.paused, true);
+autoplayOn.setOption("autoplay", true);
+assert.equal(autoplayOn.paused, false);
+autoplayOn.pause();
+assert.equal(autoplayOn.paused, true);
+autoplayOn.setOption("autoplay", false).setOption("autoplay", true);
+assert.equal(autoplayOn.paused, true, "option changes preserve a manual pause");
+const autoplayList = autoplayRoot.querySelector(".slick-list");
+autoplayOn.setOption("dots", true);
+assert.notEqual(autoplayRoot.querySelector(".slick-list"), autoplayList);
+assert.equal(autoplayOn.paused, true, "rebuilding preserves a manual pause");
+autoplayOn.play();
+assert.equal(autoplayOn.paused, false);
+autoplayOn.setOption("responsive", [{ breakpoint: dom.window.innerWidth + 1, settings: { autoplay: false } }]);
+assert.equal(autoplayOn.paused, true, "the effective breakpoint setting disables autoplay");
+autoplayOn.destroy();
+console.log("  ✓ Read-only pause state tracks effective autoplay and manual pause across rebuilds");
 
 const elementRoot = makeCarousel(5);
 const elementSlick = new Slick(elementRoot, { rows: 0, slidesToShow: 2, slidesToScroll: 2, speed: 0 });
@@ -811,13 +843,13 @@ const bridge = jq(bridgeRoot);
 let bridgeInitCalls = 0;
 bridge.on("init.gallery", () => bridgeInitCalls++);
 bridge.slick({ rows: 0, speed: 0 });
-const bridgeInstance = (bridgeRoot as any).slick;
-assert.equal(bridgeInstance.constructor, adapter.Slick);
+const bridgeInstance = Slick.getInstance(bridgeRoot);
+assert.equal(bridgeInstance?.constructor, adapter.Slick);
 bridge.slick({ rows: 0, speed: 0 });
-assert.equal((bridgeRoot as any).slick, bridgeInstance);
+assert.equal(Slick.getInstance(bridgeRoot), bridgeInstance);
 assert.equal(bridgeInitCalls, 1, "registering the bridge again does not duplicate events");
 bridge.slick("unslick");
-assert.equal((bridgeRoot as any).slick, undefined, "teardown clears the legacy element.slick property");
+assert.equal(Slick.getInstance(bridgeRoot), undefined);
 
 const bridgeRoots = Array.from({ length: 3 }, () => makeCarousel(5));
 bridgeRoots.forEach((root) => root.classList.add("bridge-collection"));
@@ -826,8 +858,8 @@ const reused = Slick.getOrCreateInstance(bridgeRoots[0], { rows: 0, speed: 0 });
 assert.equal($group.slick({ rows: 0, speed: 0 }), $group);
 assert.equal($group.slick("getSlick"), reused);
 assert.equal($group.slick("slickNext").slick("next"), $group);
-assert.deepEqual(bridgeRoots.map((root) => root.slick?.currentSlide), [2, 2, 2]);
-bridgeRoots[1].slick!.goTo(3);
+assert.deepEqual(bridgeRoots.map((root) => Slick.getInstance(root)?.currentSlide), [2, 2, 2]);
+Slick.getInstance(bridgeRoots[1])!.goTo(3);
 assert.equal($group.slick("slickCurrentSlide"), 2);
 assert.equal($group.slick("currentSlide"), 2);
 assert.equal($group.slick("getOption", "slidesToShow"), 1);
@@ -835,26 +867,47 @@ assert.equal($group.slick("slickGetOption", "slidesToShow"), 1);
 assert.equal($group.slick("slickSetOption", "slidesToShow", 2, false), $group);
 assert.equal($group.slick("slickSetOption", { dots: true }, false), $group);
 for (const root of bridgeRoots) {
-  assert.equal(root.slick?.getOption("slidesToShow"), 2);
+  assert.equal(Slick.getInstance(root)?.getOption("slidesToShow"), 2);
   assert.ok(root.querySelector(".slick-dots"), "false refresh flag is ignored");
 }
 assert.throws(() => $group.slick("constructor"), { name: "TypeError", message: /unknown command/ });
 assert.throws(() => jq(".missing").slick("unknown"), TypeError);
 reused.destroy();
-assert.equal($group.slick("getSlick"), bridgeRoots[1].slick);
+assert.equal($group.slick("getSlick"), Slick.getInstance(bridgeRoots[1]));
 assert.equal($group.slick("unslick"), $group);
-assert.ok(bridgeRoots.every((root) => !root.slick && !root.querySelector(".slick-list")));
+assert.ok(bridgeRoots.every((root) => !Slick.getInstance(root) && !root.querySelector(".slick-list")));
 assert.equal($group.slick("currentSlide"), undefined);
 assert.equal($group.slick("next"), $group);
 console.log("  ✓ Explicit jQuery bridge dispatches to every instance, reads the first, and validates commands");
+
+const fieldValue = {};
+class CarouselElement extends dom.window.HTMLElement {
+  slick = fieldValue;
+}
+dom.window.customElements.define("carousel-element", CarouselElement);
+const customRoot = new CarouselElement();
+customRoot.innerHTML = "<div>A</div><div>B</div><div>C</div>";
+document.body.append(customRoot);
+const customCarousel = Slick.init(customRoot, { rows: 0, speed: 0 });
+assert.equal(customRoot.slick, fieldValue);
+assert.equal(Slick.getInstance(customRoot), customCarousel);
+assert.equal(jq(customRoot).slick("getSlick"), customCarousel);
+const linkedCarousel = Slick.init(makeCarousel(3), { rows: 0, speed: 0, asNavFor: customRoot });
+linkedCarousel.next();
+assert.equal(customCarousel.currentSlide, 1);
+customCarousel.destroy();
+assert.equal(customRoot.slick, fieldValue);
+assert.equal(Slick.getInstance(customRoot), undefined);
+assert.equal(jq(customRoot).slick("getSlick"), undefined);
+linkedCarousel.next().destroy();
+console.log("  ✓ Custom elements retain their own field during init, linked navigation and destroy");
 
 const refreshRoot = makeCarousel(4);
 const refreshSlick = new Slick(refreshRoot, { rows: 0, speed: 0 });
 refreshSlick.setOption("slidesToShow", 2);
 assert.equal(Slick.getInstance(refreshRoot), refreshSlick);
-assert.equal((refreshRoot as any).slick, refreshSlick, "refresh keeps element.slick");
 refreshSlick.destroy();
-assert.equal((refreshRoot as any).slick, undefined);
+assert.equal(Slick.getInstance(refreshRoot), undefined);
 
 const zeroCountRoot = makeCarousel(3);
 const zeroCountSlick = new Slick(zeroCountRoot, { rows: 0, speed: 0, slidesToShow: 0, slidesToScroll: 0 });
@@ -950,7 +1003,7 @@ const handlerOuterSlick = new Slick(handlerOuter, {
     },
     init({ slick }) {
       assert.equal(this, slick);
-      assert.equal(handlerOuter.slick, slick);
+      assert.equal(Slick.getInstance(handlerOuter), slick);
       lifecycleCalls.push("init");
     },
     destroy() { lifecycleCalls.push("destroy"); },
@@ -1047,7 +1100,7 @@ assert.equal(abortedRoot.outerHTML, abortedMarkup);
 assert.deepEqual(Array.from(abortedRoot.childNodes), abortedNodes);
 assert.equal(abortedEvents.length, 0);
 assert.equal(Slick.getInstance(abortedRoot), undefined);
-assert.equal(abortedRoot.slick, undefined);
+assert.equal("slick" in abortedRoot, false);
 
 for (const event of ["setPosition", "init"] as const) {
   const root = makeCarousel(3);

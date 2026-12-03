@@ -118,10 +118,6 @@ type SlickDOMEventMap = {
 };
 
 declare global {
-  interface HTMLElement {
-    slick?: Slick;
-  }
-
   interface HTMLElementEventMap extends SlickDOMEventMap {}
 }
 
@@ -145,7 +141,6 @@ type PointerGesture = {
   trackMoved: boolean;
   suppressClick: boolean;
 };
-type SlickElement = Element & { slick?: Slick };
 type SlideMotion = { index: number; autoplay: boolean; done: boolean; settled: boolean };
 type LazyRequest = {
   source: string;
@@ -687,6 +682,8 @@ export class Slick {
   get slideCount(): number { return this.#slideCount; }
   get currentSlide(): number { return this.#currentSlide; }
   get animating(): boolean { return this.#animating; }
+  /** Whether autoplay is manually paused or disabled by the effective option. */
+  get paused(): boolean { return this.#manuallyPaused || !this.#options.autoplay; }
   get destroyed(): boolean { return this.#destroyed; }
 
   #slideAt(index: number): HTMLElement | undefined {
@@ -910,7 +907,7 @@ export class Slick {
   static #instanceCounter = 0;
 
   constructor(element: Element | string, settings?: Partial<SlickOptions>) {
-    const el: SlickElement = requireTarget(element);
+    const el = requireTarget(element);
     this.#root = el;
 
     if (instances.has(el) || el.classList.contains("slick-initialized")) {
@@ -937,7 +934,6 @@ export class Slick {
     this.#originalRootClass = el.getAttribute("class");
     this.#runSetup(() => {
       // Register before building so synchronous callbacks can look up the instance.
-      el.slick = this;
       instances.set(el, this);
       if (signal) {
         const abort = () => this.destroy();
@@ -1216,7 +1212,7 @@ export class Slick {
 
   #asNavFor(index: number, autoplay: boolean): void {
     for (const element of this.#getNavTarget()) {
-      const target = (element as SlickElement).slick;
+      const target = instances.get(element);
       if (target) target.#syncNavigation(index, autoplay);
     }
   }
@@ -1656,9 +1652,8 @@ export class Slick {
     }
 
     if (!refresh) {
-      const root: SlickElement = this.#root;
+      const root = this.#root;
       if (instances.get(root) === this) instances.delete(root);
-      if (root.slick === this) delete root.slick;
       this.#rootNodes = [];
       this.#filter = null;
       if (!rollback) fireEvent(root, "destroy", { slick: this });
@@ -2212,7 +2207,9 @@ export class Slick {
     }, { signal });
     const touchAction = list.style.getPropertyValue("touch-action");
     const touchActionPriority = list.style.getPropertyPriority("touch-action");
-    list.style.setProperty("touch-action", this.#options.vertical ? "pan-x" : "pan-y");
+    // Leave the browser only the axis Slick does not swipe on. The swipe axis comes from
+    // verticalSwiping, not from the layout: a vertical layout swipes horizontally by default.
+    list.style.setProperty("touch-action", this.#options.verticalSwiping ? "pan-x" : "pan-y");
     signal.addEventListener("abort", () => {
       this.#cancelGesture();
       this.#suppressClick = false;
@@ -2832,7 +2829,7 @@ export class Slick {
   }
 
   setOption<K extends keyof SlickOptions>(option: K, value: SlickOptions[K]): this;
-  setOption(options: Partial<SlickOptions>): this;
+  setOption(options: Partial<Omit<SlickOptions, "on" | "signal">>): this;
   setOption(option: keyof SlickOptions | Partial<SlickOptions>, value?: SlickOptions[keyof SlickOptions]): this {
     if (this.#destroyed || this.#destroyRequested) return this;
     const source = typeof option === "string" ? { [option]: value } : option;
