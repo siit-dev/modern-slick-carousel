@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Carousel test fixture</title>
+    <link rel="stylesheet" href="/slick/slick.css" />
+    <style>
+      .carousel {
+        width: min(600px, 100%);
+      }
+
+      .panel {
+        min-height: 100px;
+      }
+
+      .slick-dots {
+        display: flex;
+        gap: 12px;
+        padding: 0;
+        list-style: none;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="carousel" class="carousel">
+      <div class="panel"><button type="button">A</button></div>
+      <div class="panel"><button type="button">B</button></div>
+      <div class="panel"><button type="button">C</button></div>
+    </div>
+    <button id="outside" type="button">Outside</button>
+  </body>
+</html>

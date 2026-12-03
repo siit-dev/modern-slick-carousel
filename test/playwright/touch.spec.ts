@@ -1,0 +1,53 @@
+import { expect, test, type Page } from "@playwright/test";
+import { current, fixture, mount, readEvents, recordEvents } from "./helpers";
+
+async function swipe(page: Page, dx: number, dy: number) {
+  const box = await page.locator("#carousel > .slick-list").boundingBox();
+  if (!box) throw new Error("The touch target has no bounding box");
+  const x = box.x + box.width / 2;
+  const y = box.y + box.height / 2;
+  const session = await page.context().newCDPSession(page);
+  try {
+    await session.send("Input.dispatchTouchEvent", {
+      type: "touchStart",
+      touchPoints: [{ x, y }],
+    });
+    for (const fraction of [0.25, 0.5, 1]) {
+      await session.send("Input.dispatchTouchEvent", {
+        type: "touchMove",
+        touchPoints: [{ x: x + dx * fraction, y: y + dy * fraction }],
+      });
+    }
+    await session.send("Input.dispatchTouchEvent", {
+      type: "touchEnd",
+      touchPoints: [],
+    });
+  } finally {
+    await session.detach();
+  }
+}
+
+test("touch swipes left and right navigate in opposite directions", async ({
+  page,
+}) => {
+  await page.goto(fixture);
+  const id = await mount(page, "#carousel", { rows: 0, speed: 0 });
+  await recordEvents(page, id, ["swipe"]);
+  await swipe(page, -180, 0);
+  expect(await current(page, id)).toBe(1);
+  await swipe(page, 180, 0);
+  expect(await current(page, id)).toBe(0);
+  expect(await readEvents(page, id)).toEqual([
+    { name: "swipe", direction: "left" },
+    { name: "swipe", direction: "right" },
+  ]);
+});
+
+test("a vertical touch swipe does not navigate", async ({ page }) => {
+  await page.goto(fixture);
+  const id = await mount(page, "#carousel", { rows: 0, speed: 0 });
+  await recordEvents(page, id, ["beforeChange", "swipe"]);
+  await swipe(page, 0, 170);
+  expect(await current(page, id)).toBe(0);
+  expect(await readEvents(page, id)).toEqual([]);
+});

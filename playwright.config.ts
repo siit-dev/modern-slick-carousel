@@ -14,15 +14,23 @@ export default defineConfig({
   projects: [
     {
       name: "chromium",
+      testIgnore: "**/touch.spec.ts",
       use: { browserName: "chromium" },
     },
     {
       name: "firefox",
+      testIgnore: "**/touch.spec.ts",
       use: { browserName: "firefox" },
     },
     {
       name: "webkit",
+      testIgnore: "**/touch.spec.ts",
       use: { browserName: "webkit" },
+    },
+    {
+      name: "touch",
+      testMatch: "**/touch.spec.ts",
+      use: { browserName: "chromium", hasTouch: true, isMobile: true },
     },
   ],
   webServer: {
