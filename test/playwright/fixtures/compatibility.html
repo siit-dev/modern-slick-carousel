@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Slick Compatibility Fixture</title>
+  <link rel="stylesheet" href="/slick/slick.css">
+  <style>
+    .carousel { width: 360px; }
+    .carousel > div, .carousel > .slick-list > .slick-track > .slick-slide {
+      min-height: 40px;
+    }
+  </style>
+</head>
+<body>
+  <section id="navigation" class="carousel"><div>A</div><div>B</div><div>C</div><div>D</div></section>
+  <section id="rtl" class="carousel" dir="ltr"><div>A</div><div>B</div><div>C</div></section>
+  <section id="adaptive" class="carousel"><div style="height: 80px">A</div><div style="height: 180px">B</div></section>
+  <section id="restoration" dir="ltr" style="width: 360px"><div class="authored" style="color: red" role="group" id="authored" aria-hidden="false" aria-describedby="description" tabindex="2"><button tabindex="3">A</button></div><div><a href="#authored">B</a></div><div>C</div></section>
+  <section id="outer" class="carousel">
+    <div><section id="inner"><div><button id="inner-button">A</button></div><div>B</div></section></div>
+    <div><button id="outer-button">C</button></div>
+  </section>
+
+  <script type="module">
+    import Slick from "/dist/modern-slick.js";
+
+    const options = { rows: 0, infinite: false, speed: 0, accessibility: true };
+    new Slick(document.querySelector("#outer"), options);
+    new Slick(document.querySelector("#inner"), options);
+  </script>
+</body>
+</html>

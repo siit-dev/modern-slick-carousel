@@ -1,0 +1,104 @@
+{
+  "name": "@smartimpact-it/modern-slick-carousel",
+  "version": "3.0.0",
+  "description": "Modern, jQuery-free TypeScript port of slick-carousel — the last carousel you'll ever need.",
+  "homepage": "https://github.com/siit-dev/modern-slick-carousel#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/siit-dev/modern-slick-carousel.git"
+  },
+  "keywords": [
+    "carousel",
+    "slider",
+    "slick",
+    "slick-carousel",
+    "responsive",
+    "typescript",
+    "esm",
+    "jquery-free",
+    "no-jquery"
+  ],
+  "contributors": [
+    {
+      "name": "ken wheeler",
+      "email": "ken_wheeler@me.com",
+      "url": "http://kenwheeler.github.io/"
+    },
+    {
+      "name": "simon goellner",
+      "email": "simey.me@gmail.com",
+      "url": "http://simey.me"
+    },
+    {
+      "name": "ahmad el-alfy",
+      "email": "ahmadalfy@gmail.com",
+      "url": "http://www.alfy.me"
+    },
+    {
+      "name": "leggomuhgreggo",
+      "email": "gwestneat@gmail.com"
+    },
+    {
+      "name": "ashley mcknight",
+      "email": "ash@sharpteef.net"
+    }
+  ],
+  "license": "MIT",
+  "bugs": {
+    "url": "https://github.com/siit-dev/modern-slick-carousel/issues"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "build": "tsup",
+    "prepack": "npm run build",
+    "benchmark:core": "npm run build && node test/playwright/run-core-benchmark.mjs",
+    "typecheck": "tsc --noEmit",
+    "test:types": "tsc -p test/tsconfig.types.json",
+    "dev": "tsup --watch",
+    "pretest": "npm run build",
+    "test": "tsx test/smoke.test.mts && tsx test/demo.test.mts",
+    "test:playwright": "playwright test",
+    "postversion": "git push --follow-tags"
+  },
+  "type": "module",
+  "types": "dist/modern-slick.d.ts",
+  "sideEffects": [
+    "./dist/jquery.js",
+    "*.css"
+  ],
+  "files": [
+    "dist",
+    "slick/slick.css",
+    "slick/slick-theme.css"
+  ],
+  "exports": {
+    ".": {
+      "types": "./dist/modern-slick.d.ts",
+      "default": "./dist/modern-slick.js"
+    },
+    "./full": {
+      "types": "./dist/full.d.ts",
+      "default": "./dist/full.js"
+    },
+    "./jquery": {
+      "types": "./dist/jquery.d.ts",
+      "default": "./dist/jquery.js"
+    },
+    "./slick.css": "./slick/slick.css",
+    "./slick-theme.css": "./slick/slick-theme.css",
+    "./slick/slick.css": "./slick/slick.css",
+    "./slick/slick-theme.css": "./slick/slick-theme.css",
+    "./package.json": "./package.json"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.60.0",
+    "@types/jsdom": "^21.1.7",
+    "jsdom": "^25.0.1",
+    "playwright": "^1.60.0",
+    "tsup": "^8.3.5",
+    "tsx": "^4.19.2",
+    "typescript": "^5.6.3"
+  }
+}

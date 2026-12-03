@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Transitions Fixture</title>
+  <link rel="stylesheet" type="text/css" href="/slick/slick.css">
+  <link rel="stylesheet" type="text/css" href="/slick/slick-theme.css">
+  <style>
+    html, body { margin: 0; padding: 0; }
+    * { box-sizing: border-box; }
+    .slider { width: 360px; margin: 32px auto; }
+    .fade-slide,
+    .adaptive-slide {
+      align-items: center;
+      background: #f3f3f3;
+      border: 1px solid #bbb;
+      display: flex;
+      font: 16px/1.2 system-ui, sans-serif;
+      justify-content: center;
+      width: 100%;
+    }
+    .fade-slide { height: 140px; }
+    .adaptive-slide.short { height: 80px; }
+    .adaptive-slide.tall { height: 180px; }
+    .adaptive-slide.medium { height: 120px; }
+  </style>
+</head>
+<body>
+  <section class="fade slider"></section>
+  <section class="adaptive slider"></section>
+
+  <script type="module">
+    import Slick from "/dist/modern-slick.js";
+
+    const fadeRoot = document.querySelector(".fade");
+    for (let i = 1; i <= 3; i += 1) {
+      const slide = document.createElement("div");
+      slide.className = "fade-slide";
+      slide.textContent = `fade-${i}`;
+      fadeRoot.appendChild(slide);
+    }
+
+    const adaptiveRoot = document.querySelector(".adaptive");
+    for (const [index, size] of ["short", "tall", "medium"].entries()) {
+      const slide = document.createElement("div");
+      slide.className = `adaptive-slide ${size}`;
+      slide.textContent = `adaptive-${index + 1}`;
+      adaptiveRoot.appendChild(slide);
+    }
+
+    window.transitionSlick = {
+      fade: new Slick(fadeRoot, {
+        fade: true,
+        speed: 40,
+        waitForAnimate: false,
+      }),
+      adaptive: new Slick(adaptiveRoot, {
+        adaptiveHeight: true,
+        speed: 40,
+        waitForAnimate: false,
+      }),
+    };
+  </script>
+</body>
+</html>

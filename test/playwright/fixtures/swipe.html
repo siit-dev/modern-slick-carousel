@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Swipe Fixture</title>
+  <link rel="stylesheet" type="text/css" href="/slick/slick.css">
+  <link rel="stylesheet" type="text/css" href="/slick/slick-theme.css">
+  <style>
+    html, body { margin: 0; padding: 0; }
+    * { box-sizing: border-box; }
+    .slider { width: 320px; margin: 32px auto; }
+    .slide {
+      align-items: center;
+      background: #f3f3f3;
+      border: 1px solid #bbb;
+      display: flex;
+      font: 16px/1.2 system-ui, sans-serif;
+      height: 120px;
+      justify-content: center;
+    }
+    .vertical { width: 240px; }
+  </style>
+</head>
+<body>
+  <section class="horizontal slider"></section>
+  <section class="vertical slider"></section>
+
+  <script type="module">
+    import Slick from "/dist/modern-slick.js";
+
+    function fill(selector, count) {
+      const root = document.querySelector(selector);
+      for (let i = 1; i <= count; i += 1) {
+        const slide = document.createElement("div");
+        slide.className = "slide";
+        slide.textContent = `${selector}-${i}`;
+        root.appendChild(slide);
+      }
+      return root;
+    }
+
+    window.swipeSlick = {
+      horizontal: new Slick(fill(".horizontal", 5), {
+        dots: true,
+        speed: 0,
+        waitForAnimate: false,
+      }),
+      vertical: new Slick(fill(".vertical", 5), {
+        dots: true,
+        vertical: true,
+        verticalSwiping: true,
+        slidesToShow: 1,
+        speed: 0,
+        waitForAnimate: false,
+      }),
+    };
+  </script>
+</body>
+</html>

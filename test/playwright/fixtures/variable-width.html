@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Variable Width Fixture</title>
+  <link rel="stylesheet" type="text/css" href="/slick/slick.css">
+  <link rel="stylesheet" type="text/css" href="/slick/slick-theme.css">
+  <style>
+    html, body { margin: 0; padding: 0; }
+    * { box-sizing: border-box; }
+    .slider { width: 800px; margin: 40px auto; }
+    .slick-slide { margin: 0 20px; }
+    .card {
+      align-items: center;
+      background: #f3f3f3;
+      border: 1px solid #bbb;
+      display: flex;
+      font: 16px/1.2 system-ui, sans-serif;
+      height: 120px;
+      justify-content: center;
+    }
+  </style>
+</head>
+<body>
+  <section class="variable slider">
+    <div class="card" style="width: 350px;">1</div>
+    <div class="card" style="width: 200px;">2</div>
+    <div class="card" style="width: 100px;">3</div>
+    <div class="card" style="width: 200px;">4</div>
+    <div class="card" style="width: 350px;">5</div>
+    <div class="card" style="width: 300px;">6</div>
+  </section>
+
+  <script type="module">
+    import Slick from "/dist/modern-slick.js";
+
+    window.variableSlick = new Slick(document.querySelector(".variable"), {
+      dots: true,
+      infinite: true,
+      speed: 0,
+      variableWidth: true,
+      waitForAnimate: false,
+    });
+  </script>
+</body>
+</html>
