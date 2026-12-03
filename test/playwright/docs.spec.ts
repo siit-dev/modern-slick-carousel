@@ -14,8 +14,19 @@ test("the docs load every demo and the complete API reference using local resour
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/_site/index.html");
 
-  await expect(page.locator("#demos .demo-slider")).toHaveCount(16);
-  await expect(page.locator("#demos .demo-slider.slick-initialized")).toHaveCount(16);
+  // 16 classic sliders plus the two <slick-carousel> elements. The lazy thumbnail
+  // element is far below the viewport: its gallery's asNavFor activates it.
+  await expect(page.locator("#demos .demo-slider")).toHaveCount(18);
+  await expect(page.locator("#demos .demo-slider.slick-initialized")).toHaveCount(18);
+  expect(await page.evaluate(() => customElements.get("slick-carousel") !== undefined)).toBe(true);
+  expect(await page.evaluate(async () => {
+    const gallery = document.querySelector("#element-gallery") as HTMLElement & { ready: Promise<unknown>; slick: unknown };
+    return (await gallery.ready) === gallery.slick;
+  })).toBe(true);
+  const elementMarkup = page.locator("#demo-custom-element code.language-html");
+  await expect(elementMarkup).toContainText('<slick-carousel id="element-thumbs"');
+  await expect(elementMarkup).toContainText('loading="lazy"');
+  await expect(elementMarkup).not.toContainText("slick-initialized");
 
   const snippets = await page.locator("#demos script[type='module'][data-demo]").evaluateAll((scripts) =>
     scripts.map((script) => ({
@@ -23,9 +34,9 @@ test("the docs load every demo and the complete API reference using local resour
       rendered: script.previousElementSibling?.querySelector("code.language-js")?.textContent,
     })),
   );
-  expect(snippets).toHaveLength(15);
+  expect(snippets).toHaveLength(16);
   for (const { source, rendered } of snippets) {
-    expect(rendered).toMatch(/^import Slick from /);
+    expect(rendered).toMatch(/^import (Slick|\{ defineSlickElement \}) from /);
     expect(rendered?.replace(/^ +/gm, "")).toBe(source?.trim().replace(/^ +/gm, ""));
   }
 

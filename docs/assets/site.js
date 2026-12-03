@@ -20,8 +20,12 @@ for (const script of document.querySelectorAll(".demo script[type='module'][data
   const demo = script.closest(".demo");
   const title = demo.querySelector("h2").textContent;
   const slider = demo.querySelector("[data-slick]");
+  const markupRoot = demo.querySelector("[data-markup]");
 
-  if (slider) {
+  if (markupRoot) {
+    // Show the authored markup inside the wrapper, before any element upgrades it.
+    script.before(codeBlock(markupRoot.innerHTML, "html", title + " markup"));
+  } else if (slider) {
     const markup = slider.outerHTML;
     // outerHTML omits the opening tag's indentation but retains it on the closing tag.
     const indent = markup.match(/\n([ \t]*)<\/div>$/)?.[1] ?? "";

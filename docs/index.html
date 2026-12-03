@@ -12,7 +12,8 @@
   <script type="importmap">
     {
       "imports": {
-        "@smartimpact-it/modern-slick-carousel": "./lib/modern-slick.js"
+        "@smartimpact-it/modern-slick-carousel": "./lib/modern-slick.js",
+        "@smartimpact-it/modern-slick-carousel/element": "./lib/element.js"
       }
     }
   </script>
@@ -53,6 +54,7 @@
           <li>Native DOM without jQuery</li>
           <li>Typed TypeScript API and ES modules</li>
           <li>Typed, bubbling <code>slick:*</code> events</li>
+          <li>An optional <code>&lt;slick-carousel&gt;</code> element: carousels from markup alone</li>
         </ul>
       </div>
     </section>
@@ -544,6 +546,40 @@
           </script>
         </article>
 
+        <article class="demo" id="demo-custom-element">
+          <h2 id="custom-element-title">Custom Element</h2>
+          <p>
+            Register <code>&lt;slick-carousel&gt;</code> once and write markup: there is no init code per
+            carousel. The thumbnail strip is lazy, and the gallery activates it because it names it in
+            <code>asNavFor</code>.
+          </p>
+          <div class="element-demo" data-markup>
+            <slick-carousel id="element-gallery" class="demo-slider" aria-label="Gallery"
+              options='{"arrows": false, "fade": true, "asNavFor": "#element-thumbs"}'>
+              <div><h3>1</h3></div>
+              <div><h3>2</h3></div>
+              <div><h3>3</h3></div>
+              <div><h3>4</h3></div>
+              <div><h3>5</h3></div>
+            </slick-carousel>
+            <slick-carousel id="element-thumbs" class="demo-slider slider-nav centered-slides" aria-label="Thumbnails"
+              loading="lazy"
+              options='{"slidesToShow": 3, "centerMode": true, "focusOnSelect": true, "asNavFor": "#element-gallery"}'>
+              <div><h3>1</h3></div>
+              <div><h3>2</h3></div>
+              <div><h3>3</h3></div>
+              <div><h3>4</h3></div>
+              <div><h3>5</h3></div>
+            </slick-carousel>
+          </div>
+          <script type="module" data-demo="custom-element">
+            import { defineSlickElement } from "@smartimpact-it/modern-slick-carousel/element";
+
+            // Register once. Module scripts run after the page is parsed.
+            defineSlickElement();
+          </script>
+        </article>
+
         <p class="demos-end">and a whole lot more…</p>
       </div>
     </section>
@@ -619,6 +655,10 @@ controller.abort();</code></pre>
             <tr role="row">
               <th scope="row" role="rowheader"><code>.</code></th>
               <td role="cell" data-label="Purpose">The native carousel, including image lazy-loading.</td>
+            </tr>
+            <tr role="row">
+              <th scope="row" role="rowheader"><code>./element</code></th>
+              <td role="cell" data-label="Purpose">The <code>&lt;slick-carousel&gt;</code> custom element. Register it with <code>defineSlickElement()</code>. It loads the carousel code the first time an element starts. See <a href="#custom-element">Custom element</a>.</td>
             </tr>
             <tr role="row">
               <th scope="row" role="rowheader"><code>./jquery</code></th>
@@ -725,6 +765,57 @@ Slick.init(root, {
           <li>While suspended, navigation and slide methods do nothing and return the instance; change the root’s children directly and the next build uses them. <code>play()</code> and <code>pause()</code> set the autoplay state for the next build. <code>setOption()</code> stores the change and builds immediately if the active breakpoint no longer resolves to <code>"unslick"</code>. <code>getOption()</code> returns the base options.</li>
           <li><code>destroy()</code> is final in every state. From the suspended state it leaves the DOM as it is and fires <code>destroy</code>.</li>
           <li><code>reslick</code> belongs to the instance: set it in the creation options, in <code>data-slick</code> or with <code>setOption()</code>. It is ignored inside <code>responsive</code> settings.</li>
+        </ul>
+
+        <h3 id="custom-element">Custom element</h3>
+        <p>
+          The <code>./element</code> entry provides <code>&lt;slick-carousel&gt;</code>, which runs a carousel on
+          its own children for as long as it is connected. Register it once; every carousel is then just
+          markup. See the <a href="#demo-custom-element">Custom Element demo</a>.
+        </p>
+        <pre tabindex="0" aria-label="Register the custom element"><code class="language-ts">import { defineSlickElement } from "@smartimpact-it/modern-slick-carousel/element";
+import "@smartimpact-it/modern-slick-carousel/slick.css";
+
+defineSlickElement();</code></pre>
+        <pre tabindex="0" aria-label="Custom element markup"><code class="language-html">&lt;slick-carousel
+  loading="lazy"
+  options='{"slidesToShow": 4, "responsive": [{"breakpoint": 768, "settings": "unslick"}]}'
+&gt;
+  &lt;div&gt;First slide&lt;/div&gt;
+  &lt;div&gt;Second slide&lt;/div&gt;
+&lt;/slick-carousel&gt;</code></pre>
+
+        <p>
+          Because the element builds its carousel when it connects and destroys it when it is removed, a
+          section that a theme editor reloads needs no carousel code at all:
+        </p>
+        <pre tabindex="0" aria-label="Section reload handling, before the custom element"><code class="language-ts">// Before: re-initialise carousels whenever a theme editor reloads a section
+document.addEventListener("shopify:section:load", (event) =&gt; {
+  for (const root of event.target.querySelectorAll(".js-carousel")) {
+    Slick.getOrCreateInstance(root, { slidesToShow: 3 });
+  }
+});
+document.addEventListener("shopify:section:unload", (event) =&gt; {
+  for (const root of event.target.querySelectorAll(".js-carousel")) {
+    Slick.getInstance(root)?.destroy();
+  }
+});</code></pre>
+        <pre tabindex="0" aria-label="The same section with the custom element"><code class="language-html">&lt;!-- After: markup only. The reloaded section's new element builds its own carousel. --&gt;
+&lt;slick-carousel options='{"slidesToShow": 3}'&gt;
+  …
+&lt;/slick-carousel&gt;</code></pre>
+
+        <ul>
+          <li><strong>Options.</strong> The <code>options</code> attribute takes JSON. The <code>options</code> property takes an object, including <code>on</code>, <code>signal</code> and callbacks such as <code>customPaging</code>, and overrides the attribute key by key. The element’s <code>data-slick</code> still applies on top. Changing the attribute or the property rebuilds a running carousel.</li>
+          <li><strong><code>reslick</code></strong> defaults to <code>true</code> on the element, so an <code>"unslick"</code> breakpoint suspends the carousel and leaving it builds it again. Pass <code>"reslick": false</code> for a one-way unslick.</li>
+          <li><strong>Start.</strong> The carousel starts once the parser has finished the element’s children. With <code>loading="lazy"</code>, it waits until the element comes within <code>lazy-margin</code> of the viewport (default <code>500px 0px</code>). <code>activate()</code> starts it at once. A starting carousel also activates the <code>&lt;slick-carousel&gt;</code> elements named in its <code>asNavFor</code>, so a lazy thumbnail strip follows its gallery.</li>
+          <li><strong>Register after parsing.</strong> Browsers don’t report when an element’s children are complete, so while the page is loading the element treats them as complete once it, or an ancestor, has a following node. Register from a module or <code>defer</code> script, which runs after parsing, so a carousel never starts with only part of its slides.</li>
+          <li><strong>Instance.</strong> <code>element.slick</code> returns the instance once created, <code>element.ready</code> resolves with it, and <code>activate()</code> returns the same promise. <code>Slick.getInstance(element)</code> returns the same instance. Listen for <code>slick:*</code> events on the element.</li>
+          <li><strong>Removal.</strong> Removing the element destroys the carousel and restores its children. Moving it within one task keeps the carousel. When it is connected again it builds a new carousel, and <code>ready</code> resolves with that one.</li>
+          <li><strong>Failures.</strong> If the carousel can’t start, for example because of an invalid option, the element logs the error. <code>activate()</code>, new options or reconnecting try again.</li>
+          <li><strong>Loading.</strong> The entry is about 1.7 KB gzipped and imports the carousel code the first time an element starts, so a page whose carousels are all lazy and below the fold loads Slick only when the first one approaches. Import the package root as well to load it with the page; both share one copy of the code and one instance registry.</li>
+          <li><strong>Inside another carousel.</strong> In an infinite carousel, loop clones of a built <code>&lt;slick-carousel&gt;</code> are static copies without their own instance.</li>
+          <li><strong>Names and subclasses.</strong> <code>defineSlickElement(name)</code> registers another name with its own class and returns the class already registered under that name, or <code>undefined</code> where there is no custom element registry (for example during server rendering). Subclass <code>SlickCarouselElement</code> to build your own element and call <code>super</code> from the lifecycle callbacks you override. <code>slick.css</code> gives <code>slick-carousel</code> <code>display: block</code>; give another name the same rule.</li>
         </ul>
       </div>
     </section>
@@ -968,7 +1059,7 @@ Slick.init(root, {
               <th scope="row" role="rowheader"><code>reslick</code></th>
               <td role="cell" data-label="Type"><code>boolean</code></td>
               <td role="cell" data-label="Default"><code>false</code></td>
-              <td role="cell" data-label="Description"><strong>Live.</strong> Suspend at an <code>"unslick"</code> breakpoint instead of destroying, and build again when it no longer matches. Ignored inside <code>responsive</code> settings. See <a href="#reslick">Reversible unslick</a>.</td>
+              <td role="cell" data-label="Description"><strong>Live.</strong> Suspend at an <code>"unslick"</code> breakpoint instead of destroying, and build again when it no longer matches. Ignored inside <code>responsive</code> settings. Defaults to <code>true</code> on <code>&lt;slick-carousel&gt;</code>. See <a href="#reslick">Reversible unslick</a>.</td>
             </tr>
             <tr id="option-rows" data-option="rows" role="row">
               <th scope="row" role="rowheader"><code>rows</code></th>
@@ -1516,6 +1607,7 @@ $(".js-carousel").on("afterChange.gallery", (event, slick, current) =&gt; {});</
             <tr role="row"><th scope="row" role="rowheader"><code>setOption(key, value, true)</code></th><td role="cell" data-label="4.0"><code>setOption(key, value)</code>; structural changes rebuild automatically.</td></tr>
             <tr role="row"><th scope="row" role="rowheader"><code>root.addEventListener("afterChange", …)</code> with <code>detail = [slick, current]</code></th><td role="cell" data-label="4.0"><code>root.addEventListener("slick:afterChange", …)</code> with <code>detail = { slick, currentSlide }</code>; not cancelable</td></tr>
             <tr role="row"><th scope="row" role="rowheader"><code>slick.on("afterChange.ns", (event, slick, current) =&gt; …)</code></th><td role="cell" data-label="4.0"><code>const off = slick.on("afterChange", ({ currentSlide }) =&gt; …)</code>: one short name, no namespaces, <code>return false</code> has no effect, removed after <code>destroy</code></td></tr>
+            <tr role="row"><th scope="row" role="rowheader">Init and teardown code per component, section reload or theme-editor event</th><td role="cell" data-label="4.0">The <code>&lt;slick-carousel&gt;</code> element from <code>./element</code> (see <a href="#custom-element">Custom element</a>)</td></tr>
             <tr role="row"><th scope="row" role="rowheader"><code>matchMedia</code> code that re-creates the carousel after a responsive <code>"unslick"</code></th><td role="cell" data-label="4.0"><code>reslick: true</code> (see <a href="#reslick">Reversible unslick</a>)</td></tr>
             <tr role="row"><th scope="row" role="rowheader">Listener added before <code>new Slick()</code> for <code>init</code></th><td role="cell" data-label="4.0">Still works with <code>slick:init</code>, or pass the <code>on</code> option</td></tr>
             <tr role="row"><th scope="row" role="rowheader">Importing <code>./jquery</code> registered <code>$.fn.slick</code></th><td role="cell" data-label="4.0">Call <code>registerJQueryPlugin($)</code></td></tr>
