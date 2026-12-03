@@ -53,6 +53,10 @@ Object.defineProperty(globalThis, "navigator", {
 
 // --- Test 1: Import the built bundle -----------------------------------
 const { default: Slick } = await import("../dist/modern-slick.js");
+function changeOrientation() {
+  dom.window.dispatchEvent(new dom.window.Event("orientationchange"));
+  return new Promise<void>((resolve) => dom.window.requestAnimationFrame(() => resolve()));
+}
 assert.ok(Slick, "Slick is exported");
 assert.ok(typeof Slick === "function", "Slick is a class");
 assert.ok(Slick.defaults, "Slick.defaults exists");
@@ -303,7 +307,7 @@ assert.equal(
 const breakpoints: Array<number | null> = [];
 responsiveSlick.on("breakpoint", ({ breakpoint }) => breakpoints.push(breakpoint));
 responsive.style.width = "480px";
-dom.window.dispatchEvent(new dom.window.Event("orientationchange"));
+await changeOrientation();
 assert.equal(
   breakpoints.at(-1),
   500,
@@ -316,7 +320,7 @@ assert.equal(
 );
 
 responsive.style.width = "640px";
-dom.window.dispatchEvent(new dom.window.Event("orientationchange"));
+await changeOrientation();
 assert.equal(
   breakpoints.at(-1),
   null,
@@ -374,7 +378,7 @@ assert.ok(
 
 // shrink below breakpoint → unslick fires
 unslickable.style.width = "480px";
-dom.window.dispatchEvent(new dom.window.Event("orientationchange"));
+await changeOrientation();
 
 assert.equal(
   unslickableSlick.destroyed,
@@ -874,10 +878,10 @@ assert.equal(zeroBreakpointSlick.getOption("slidesToShow"), 2, "reinit retains t
 const originalWindowWidth = dom.window.innerWidth;
 try {
   Object.defineProperty(dom.window, "innerWidth", { value: 100000, configurable: true });
-  dom.window.dispatchEvent(new dom.window.Event("orientationchange"));
+  await changeOrientation();
   assert.equal(zeroBreakpointSlick.getOption("slidesToShow"), 3, "switches to the larger breakpoint");
   Object.defineProperty(dom.window, "innerWidth", { value: originalWindowWidth, configurable: true });
-  dom.window.dispatchEvent(new dom.window.Event("orientationchange"));
+  await changeOrientation();
   assert.equal(zeroBreakpointSlick.getOption("slidesToShow"), 2, "switches back to the 0 breakpoint");
 } finally {
   Object.defineProperty(dom.window, "innerWidth", { value: originalWindowWidth, configurable: true });

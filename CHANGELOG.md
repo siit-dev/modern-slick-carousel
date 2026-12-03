@@ -59,6 +59,15 @@ This project follows [Semantic Versioning](https://semver.org/).
 - `goTo(element)` selects the exact index of the closest managed slide,
   resolving loop clones to their originals. Foreign, nested-carousel,
   filtered-out and detached elements are ignored.
+- `observeResize` defaults to `true`. Root content-width changes, window
+  resizes and orientation changes share an animation-frame scheduler that
+  applies responsive settings before layout. Hidden carousels lay out on
+  reveal, including at the previous width. Container-only width changes apply
+  `"slider"` and `"min"` breakpoints. Set the option to `false` for window-only
+  handling.
+- `pauseOnOutOfView` defaults to `false`. When enabled, an offscreen root or
+  hidden page independently blocks autoplay. Returning to view preserves
+  manual, hover, focus and swipe pauses.
 
 ### Fixes
 
@@ -80,7 +89,11 @@ This project follows [Semantic Versioning](https://semver.org/).
 - Replace the breakpoint registry when changing `responsive` without mutating
   the supplied array.
 - Start autoplay intervals only when effective autoplay is enabled.
+- Preserve manual autoplay pauses across carousel rebuilds.
 - Send only accepted moves to linked carousels, using the destination index.
+- Initialize a linked carousel at its live partner's current index, clamped
+  to the new carousel's range. An explicit `initialSlide` takes precedence.
+- Share attribute snapshot capture and own-option checks across internal paths.
 - Keep earlier CSS completions from interrupting newer movement and fade
   transitions. Preserve JavaScript position, height and opacity queues per
   element and deliver `afterChange` events in navigation order.

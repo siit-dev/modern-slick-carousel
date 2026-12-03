@@ -98,9 +98,15 @@ and responsive settings, and `getOption()` returns `undefined` for both.
 
 ### Lifecycle
 
-- Create the instance when the root is connected and has measurable dimensions.
-- Call `setPosition()` when a previously hidden container becomes visible or
-  its dimensions change independently of a window resize.
+- Create the instance when the root is connected. By default, Slick observes the
+  root's content width and lays out when a hidden carousel becomes visible.
+- Root, window resize and orientation notifications share one animation-frame
+  scheduler. Slick checks responsive breakpoints before sizing the track.
+  Container notifications at the last layout width are ignored until the root
+  is hidden or changes width.
+- With `observeResize: false`, or in a browser without `ResizeObserver`,
+  call `setPosition()` after showing a hidden carousel or changing its
+  container size independently of the window.
 - Call `destroy()` before discarding or replacing the carousel.
 - A responsive setting of `"unslick"` destroys the instance, as in Slick 1.8.1.
   Recreate it explicitly when the viewport qualifies again. Do not reuse a
@@ -133,7 +139,8 @@ The live options are `autoplay`, `autoplaySpeed`, `speed`,
 `cssEase`, `easing`, `pauseOnHover`, `pauseOnFocus`, `pauseOnDotsHover`, `swipe`,
 `draggable`, `touchMove`, `touchThreshold`, `edgeFriction`, `waitForAnimate`,
 `focusOnChange`, `focusOnSelect`, `respectReducedMotion` and `zIndex`.
-Changing effective `autoplay` starts or stops it. Any other option rebuilds the
+Changing effective `autoplay` enables or disables automatic navigation.
+A manual `pause()` remains in effect until `play()`. Any other option rebuilds the
 carousel. A single object call causes at most one rebuild. On a live instance,
 passing `on` or `signal` to `setOption()` throws a `TypeError`. Supply them at creation.
 
@@ -141,7 +148,7 @@ passing `on` or `signal` to `setOption()` throws a `TypeError`. Supply them at c
 | --- | --- | --- |
 | `slidesToShow` | `1` | Number of slides visible. |
 | `slidesToScroll` | `1` | Number of slides advanced per navigation. Center mode and swipe-to-slide force this to one. |
-| `initialSlide` | `0` | Zero-based initial slide index. |
+| `initialSlide` | `0` | Zero-based initial slide index. An explicit value overrides linked-carousel alignment. |
 | `infinite` | `true` | Loop by creating slide clones when needed. |
 | `centerMode` | `false` | Center the active slide. |
 | `centerPadding` | `"50px"` | Padding used by center mode. |
@@ -155,7 +162,9 @@ passing `on` or `signal` to `setOption()` throws a `TypeError`. Supply them at c
 | `slide` | `""` | Selector restricting which direct children become slides. |
 | `responsive` | `null` | Array of breakpoint/settings pairs; settings may be partial options or `"unslick"`. |
 | `mobileFirst` | `false` | Apply breakpoints above the threshold instead of below it. |
-| `respondTo` | `"window"` | Breakpoint width source: `"window"`, `"slider"` or `"min"`. |
+| `respondTo` | `"window"` | Breakpoint width source. With resize observation, `"slider"` and `"min"` also respond to container-only width changes. |
+| `observeResize` | `true` | Observe root content-width changes, including when a hidden root becomes visible. |
+| `asNavFor` | `null` | Link navigation to another carousel or a set of carousels. |
 | `arrows` | `true` | Enable previous/next arrows. |
 | `prevArrow`, `nextArrow` | Previous/Next buttons | Existing element, CSS selector or trusted HTML. |
 | `appendArrows` | Slider root | Container element or selector for generated arrows. |
@@ -170,6 +179,7 @@ passing `on` or `signal` to `setOption()` throws a `TypeError`. Supply them at c
 | `autoplaySpeed` | `3000` | Autoplay interval in milliseconds. |
 | `pauseOnHover`, `pauseOnFocus` | `true` | Pause autoplay on hover or focus. |
 | `pauseOnDotsHover` | `false` | Pause autoplay while hovering pagination. |
+| `pauseOnOutOfView` | `false` | Pause autoplay when the root leaves the viewport or the document is hidden. |
 | `draggable` | `true` | Enable mouse dragging. |
 | `swipe` | `true` | Enable mouse, touch and pen swipe gestures. |
 | `swipeToSlide` | `false` | Select the destination using the swipe distance. |
@@ -191,6 +201,17 @@ passing `on` or `signal` to `setOption()` throws a `TypeError`. Supply them at c
 In center mode, when all slides fit, fixed-width horizontal slides divide the
 list's content width evenly and vertical lists size to the actual slide count.
 The configured `slidesToShow` stays in effect as slides are added or removed.
+
+On initialization, `asNavFor` copies the current index from the first live
+linked carousel and clamps it to the new carousel's range. An explicit
+`initialSlide` in the JavaScript settings, `data-slick`, or the active
+breakpoint takes precedence. Carousels can initialize in either order because
+targets are also resolved when navigation occurs.
+
+With `pauseOnOutOfView: true`, an intersecting root on a visible page can
+autoplay when manual pause, hover, focus and swipe leave it free to advance.
+Returning to view preserves the other pause conditions. Page visibility
+still applies if the browser lacks `IntersectionObserver`.
 
 Markup options and slide insertion strings must be trusted HTML. Prefer native
 elements for dynamically generated controls.
@@ -340,10 +361,17 @@ root.slick?.goTo(blockElement).pause();
 - Slick restores adopted arrow and dot attributes when it replaces or
   releases those controls. Getters remain available after teardown.
 - Options follow the base and breakpoint precedence above. Autoplay creates
-  an interval only when the effective `autoplay` is enabled.
+  an interval only when the effective `autoplay` is enabled. Manual pauses
+  survive rebuilds and `pauseOnOutOfView` can add a viewport and page visibility
+  pause.
 - `asNavFor` forwards accepted moves using the destination index. Earlier
   CSS completions leave the latest transition active. Completed moves emit
   `afterChange` in navigation order.
+- A new linked carousel starts at the partner's current slide unless it
+  specifies its own `initialSlide`.
+- Resize observation is enabled by default. It handles container-only width
+  changes and hidden-to-visible layouts, and rechecks `"slider"` and `"min"`
+  breakpoints. Set `observeResize: false` for window-only resize handling.
 - Lazy loading reuses each image's in-flight or completed request across
   refreshes. Image events follow the current build.
 - Slide sizing uses fractional layout dimensions, so CSS transforms on the
@@ -519,6 +547,10 @@ npm run size
 Type checking uses full strict mode. The build emits ES modules and declaration
 files. The smoke and demo tests exercise the built bundles; Playwright exercises
 real browser layout, animation and lifecycle behavior.
+
+`npm run size` reports raw, gzip and Brotli bytes for each entry, including
+its shared chunks. In 4.0, slides and controls share attribute snapshot capture,
+and option handling shares the own-property checks.
 
 For the interactive native playground, build the package, serve the project
 root (for example, `npx serve .`), and visit `/demo/`.

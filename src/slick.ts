@@ -51,9 +51,11 @@ export interface SlickOptions {
   initialSlide: number;
   lazyLoad: "ondemand" | "progressive" | "anticipated";
   mobileFirst: boolean;
+  observeResize: boolean;
   pauseOnHover: boolean;
   pauseOnFocus: boolean;
   pauseOnDotsHover: boolean;
+  pauseOnOutOfView: boolean;
   respectReducedMotion: boolean;
   respondTo: "window" | "slider" | "min";
   responsive: SlickResponsiveBlock[] | null;
@@ -155,6 +157,7 @@ const ADA_FOCUSABLE_SELECTOR =
   "a[href], area[href], button, input, select, textarea, iframe, audio[controls], video[controls], summary, [tabindex], [contenteditable]";
 const HTML_EXPR = /^(?:\s*(<[\w\W]+>)[^>]*)$/;
 const instances = new WeakMap<Element, Slick>();
+const { hasOwnProperty, propertyIsEnumerable } = Object.prototype;
 const liveOptions = new Set<string>([
   "autoplay", "autoplaySpeed", "speed", "cssEase", "easing",
   "pauseOnHover", "pauseOnFocus", "pauseOnDotsHover", "swipe", "draggable",
@@ -184,14 +187,16 @@ const SLIDE_ATTRIBUTES = [
   "aria-describedby", "tabindex",
 ] as const;
 
-function mergeOptions(base: SlickOptions, ...overrides: Partial<SlickOptions>[]): EffectiveOptions {
+function mergeOptions(base: SlickOptions, ...overrides: Partial<SlickOptions>[]): EffectiveOptions;
+function mergeOptions(base: Partial<SlickOptions>, ...overrides: Partial<SlickOptions>[]): Partial<EffectiveOptions>;
+function mergeOptions(base: Partial<SlickOptions>, ...overrides: Partial<SlickOptions>[]): Partial<EffectiveOptions> {
   const merged: Record<PropertyKey, unknown> = Object.create(null);
   for (const options of [base, ...overrides]) {
     const source = options as Record<PropertyKey, unknown>;
     for (const key of Reflect.ownKeys(source)) {
       if (key === "__proto__" || key === "constructor" || key === "prototype") continue;
       if (key === "on" || key === "signal") continue;
-      if (!Object.prototype.propertyIsEnumerable.call(source, key)) continue;
+      if (!propertyIsEnumerable.call(source, key)) continue;
       const value = source[key];
       if (value === undefined) continue;
       merged[key] = key === "responsive" && Array.isArray(value)
@@ -199,7 +204,7 @@ function mergeOptions(base: SlickOptions, ...overrides: Partial<SlickOptions>[])
         : value;
     }
   }
-  return merged as unknown as EffectiveOptions;
+  return merged;
 }
 
 function stripResponsiveLifecycleOptions(blocks: SlickResponsiveBlock[]): SlickResponsiveBlock[] {
@@ -207,8 +212,7 @@ function stripResponsiveLifecycleOptions(blocks: SlickResponsiveBlock[]): SlickR
   for (const [index, block] of blocks.entries()) {
     const settings = block?.settings;
     if (!settings || typeof settings !== "object" ||
-      (!Object.prototype.hasOwnProperty.call(settings, "on") &&
-        !Object.prototype.hasOwnProperty.call(settings, "signal"))) continue;
+      (!hasOwnProperty.call(settings, "on") && !hasOwnProperty.call(settings, "signal"))) continue;
     // Drop lifecycle settings without reading accessors in inactive overrides.
     const descriptors = Object.getOwnPropertyDescriptors(settings);
     delete descriptors.on;
@@ -254,6 +258,16 @@ function fireEvent<K extends SlickEventName>(root: Element, name: K, detail: Sli
 function getElementAttribute(element: Element, name: string): string | null {
   const suppressed = name === "tabindex" ? suppressedTabIndexes.get(element) : undefined;
   return suppressed ? suppressed.value : element.getAttribute(name);
+}
+
+function rememberAttributes<T extends Element>(
+  snapshots: WeakMap<T, (string | null)[]>,
+  element: T,
+  names: readonly string[],
+): void {
+  if (!snapshots.has(element)) {
+    snapshots.set(element, names.map((name) => getElementAttribute(element, name)));
+  }
 }
 
 function setElementAttribute(
@@ -535,9 +549,11 @@ export class Slick {
     initialSlide: 0,
     lazyLoad: "ondemand",
     mobileFirst: false,
+    observeResize: true,
     pauseOnHover: true,
     pauseOnFocus: true,
     pauseOnDotsHover: false,
+    pauseOnOutOfView: false,
     respectReducedMotion: true,
     respondTo: "window",
     responsive: null,
@@ -567,13 +583,16 @@ export class Slick {
   #breakpoints: number[] = [];
   #breakpointSettings = new Map<number, SlickResponsiveBlock["settings"]>();
   #focussed = false;
-  #interrupted = false;
+  #pageHidden = false;
   #listHovered = false;
   #dotsHovered = false;
-  #paused = true;
+  #manuallyPaused = false;
+  #outOfView = false;
+  #intersectionObserver: IntersectionObserver | null = null;
   #positionProp: "left" | "top" | null = null;
   #suppressClick = false;
   readonly #root: Element;
+  readonly #initialSlideExplicit: boolean;
   #rootNodes: Node[];
   #allSlides: HTMLElement[] = [];
   #filter: string | SlickFilterCallback | Set<Element> | null = null;
@@ -585,7 +604,10 @@ export class Slick {
   #transformType: "transform" | null = null;
   #transitionType: "transition" | null = null;
   #windowWidth = 0;
-  #windowDelay = 0;
+  #layoutWidth = 0;
+  #resizeObserver: ResizeObserver | null = null;
+  #resizeFrame: number | null = null;
+  #forceResize = false;
   #instanceEvents: AbortController | null = null;
   #eventSubscriptions = new Set<EventSubscription>();
   #removeAbortListener?: () => void;
@@ -895,12 +917,14 @@ export class Slick {
       throw new Error("Slick: target is already initialized");
     }
 
-    this.#baseOptions = mergeOptions(Slick.defaults, settings ?? {}, this.#readDataAttr(el));
+    const supplied = mergeOptions({}, settings ?? {}, this.#readDataAttr(el));
+    this.#initialSlideExplicit = hasOwnProperty.call(supplied, "initialSlide");
+    this.#baseOptions = mergeOptions(Slick.defaults, supplied);
     this.#options = this.#baseOptions;
     this.#computeOptions();
     this.#currentSlide = this.#options.initialSlide;
     this.#instanceUid = ++Slick.#instanceCounter;
-    const signal = settings && Object.prototype.propertyIsEnumerable.call(settings, "signal")
+    const signal = settings && propertyIsEnumerable.call(settings, "signal")
       ? settings.signal : undefined;
     if (signal?.aborted) {
       this.#rootNodes = [];
@@ -920,7 +944,7 @@ export class Slick {
         signal.addEventListener("abort", abort, { once: true });
         this.#removeAbortListener = () => signal.removeEventListener("abort", abort);
       }
-      const on = settings && Object.prototype.propertyIsEnumerable.call(settings, "on")
+      const on = settings && propertyIsEnumerable.call(settings, "on")
         ? settings.on : undefined;
       if (on) {
         const subscribe = <K extends SlickEventName>(name: K) => {
@@ -1001,9 +1025,7 @@ export class Slick {
 
   #rememberSlideAttributes(slides: HTMLElement[]): void {
     for (const slide of slides) {
-      if (!this.#slideAttributes.has(slide)) {
-        this.#slideAttributes.set(slide, SLIDE_ATTRIBUTES.map(name => getElementAttribute(slide, name)));
-      }
+      rememberAttributes(this.#slideAttributes, slide, SLIDE_ATTRIBUTES);
     }
   }
 
@@ -1176,6 +1198,22 @@ export class Slick {
     return target ? resolveElements(target).filter((element) => element !== this.#root) : [];
   }
 
+  #alignWithNavPartner(): void {
+    if (this.#initialSlideExplicit) return;
+    const settings = this.#activeBreakpoint === null ? undefined : this.#breakpointSettings.get(this.#activeBreakpoint);
+    if (settings && settings !== "unslick" && propertyIsEnumerable.call(settings, "initialSlide") &&
+        settings.initialSlide !== undefined) return;
+
+    for (const element of this.#getNavTarget()) {
+      const partner = instances.get(element);
+      if (!partner || partner.#destroyRequested || partner.#destroyed) continue;
+      const { infinite, centerMode, slidesToShow } = this.#options;
+      const lastIndex = this.#slideCount - (infinite || centerMode ? 1 : Math.max(1, slidesToShow));
+      this.#currentSlide = Math.max(0, Math.min(partner.#currentSlide, lastIndex));
+      break;
+    }
+  }
+
   #asNavFor(index: number, autoplay: boolean): void {
     for (const element of this.#getNavTarget()) {
       const target = (element as SlickElement).slick;
@@ -1209,7 +1247,7 @@ export class Slick {
 
   #autoPlay(): void {
     this.#autoPlayClear();
-    if (!this.#destroyed && !this.#paused && this.#options.autoplay && this.#slideCount > this.#options.slidesToShow) {
+    if (!this.#destroyed && !this.#manuallyPaused && this.#options.autoplay && this.#slideCount > this.#options.slidesToShow) {
       this.#autoPlayTimer = setInterval(
         () => this.#autoPlayIterator(),
         this.#options.autoplaySpeed,
@@ -1224,7 +1262,10 @@ export class Slick {
 
   #autoPlayIterator(): void {
     let slideTo = this.#currentSlide + this.#options.slidesToScroll;
-    if (!this.#paused && !this.#interrupted && !this.#gesture &&
+    const hidden = this.#options.pauseOnOutOfView
+      ? this.#outOfView || this.#root.ownerDocument.hidden
+      : this.#pageHidden;
+    if (!this.#manuallyPaused && !hidden && !this.#gesture &&
         !(this.#options.pauseOnFocus && this.#focussed) &&
         !(this.#options.pauseOnHover && this.#listHovered) &&
         !(this.#options.pauseOnDotsHover && this.#dotsHovered)) {
@@ -1298,9 +1339,7 @@ export class Slick {
   }
 
   #rememberControl(element: Element): void {
-    if (!this.#controlAttributes.has(element)) {
-      this.#controlAttributes.set(element, CONTROL_ATTRIBUTES.map((name) => getElementAttribute(element, name)));
-    }
+    rememberAttributes(this.#controlAttributes, element, CONTROL_ATTRIBUTES);
   }
 
   #releaseControls(): void {
@@ -1362,7 +1401,7 @@ export class Slick {
     }
   }
 
-  #buildOut(rebuilding: boolean): void {
+  #buildOut(rebuilding: boolean, align: boolean): void {
     const slider = this.#root;
     const slideSelector = this.#options.slide + ":not(.slick-cloned)";
     this.#allSlides = directChildrenMatching(slider, slideSelector);
@@ -1379,6 +1418,7 @@ export class Slick {
         ? 0
         : Math.max(0, Math.min(this.#currentSlide, lastIndex));
     }
+    if (align) this.#alignWithNavPartner();
 
     for (const [index, slide] of slides.entries()) {
       setElementAttribute(slide, "data-slick-index", index);
@@ -1465,20 +1505,23 @@ export class Slick {
     slider.replaceChildren(newSlides);
   }
 
-  #checkResponsive(initial = false): void {
+  #checkResponsive(initial = false): boolean {
     let breakpoint: number | null | undefined;
     this.#runSetup(() => {
       if (!this.#updateBreakpoint(initial)) return;
       breakpoint = this.#activeBreakpoint;
-      if (!this.#destroyRequested) this.#rebuild(initial);
+      if (!this.#destroyRequested) this.#rebuild(initial, initial);
     });
     if (!initial && breakpoint !== undefined) fireEvent(this.#root, "breakpoint", { slick: this, breakpoint });
+    return breakpoint !== undefined;
   }
 
   #updateBreakpoint(initial = false): boolean {
-    const sliderWidth = getContentWidth(this.#root);
     const windowWidth = window.innerWidth;
     const respondTo = this.#baseOptions.respondTo;
+    const sliderWidth = respondTo === "window" ? windowWidth
+      : typeof ResizeObserver === "undefined" ? getContentWidth(this.#root) : this.#rootWidth();
+    if (respondTo !== "window" && sliderWidth === 0 && typeof ResizeObserver !== "undefined") return false;
     const width = respondTo === "slider" ? sliderWidth
       : respondTo === "min" ? Math.min(windowWidth, sliderWidth) : windowWidth;
     let target: number | null = null;
@@ -1567,7 +1610,15 @@ export class Slick {
     }
     this.#unload(false);
     this.#cancelAnimations();
-    clearTimeout(this.#windowDelay);
+    this.#resizeObserver?.disconnect();
+    this.#resizeObserver = null;
+    if (this.#resizeFrame !== null) window.cancelAnimationFrame(this.#resizeFrame);
+    this.#resizeFrame = null;
+    this.#forceResize = false;
+    if (!refresh) {
+      this.#intersectionObserver?.disconnect();
+      this.#intersectionObserver = null;
+    }
 
     for (const slide of this.#allSlides) this.#restoreSlide(slide, rollback);
     for (const element of this.#suppressedDescendants) this.#restoreDescendantTabIndex(element);
@@ -2000,10 +2051,10 @@ export class Slick {
     return this;
   }
 
-  #init(creation = false): void {
+  #init(creation = false, align = creation): void {
     this.#root.classList.add("slick-initialized");
     this.#buildRows();
-    this.#buildOut(!creation);
+    this.#buildOut(!creation, align);
     if (this.#destroyRequested) return;
     this.#setProps();
     this.#startLoad();
@@ -2020,7 +2071,8 @@ export class Slick {
     if (this.#destroyRequested) return;
     if (build === this.#buildEvents) this.#initializeFocusEvents();
     this.#updateAncestorTabOrder();
-    this.#paused = !this.#options.autoplay;
+    this.#observeRootResize();
+    this.#observeVisibility();
     this.#autoPlay();
   }
 
@@ -2068,13 +2120,40 @@ export class Slick {
     if (this.#instanceEvents) return;
     this.#instanceEvents = new AbortController();
     const { signal } = this.#instanceEvents;
+    this.#windowWidth = window.innerWidth;
     document.addEventListener("visibilitychange", () => this.#visibility(), { signal });
-    window.addEventListener("orientationchange", () => this.#orientationChange(), { signal });
-    window.addEventListener("resize", () => this.#resize(), { signal });
+    window.addEventListener("orientationchange", () => this.#scheduleResize(true), { signal });
+    window.addEventListener("resize", () => this.#scheduleResize(), { signal });
     const setPosition = () => this.#position();
     window.addEventListener("load", setPosition, { signal });
     if (document.readyState === "loading") {
       document.addEventListener("DOMContentLoaded", setPosition, { signal, once: true });
+    }
+  }
+
+  #observeRootResize(): void {
+    if (!this.#options.observeResize || this.#resizeObserver || typeof ResizeObserver === "undefined") return;
+    this.#resizeObserver = new ResizeObserver(([entry], observer) => {
+      if (this.#resizeObserver !== observer) return;
+      // Remember a hidden state even when the element is revealed before our frame.
+      if (entry.contentRect.width === 0) this.#layoutWidth = 0;
+      this.#scheduleResize();
+    });
+    this.#resizeObserver.observe(this.#root);
+  }
+
+  #observeVisibility(): void {
+    if (!this.#options.pauseOnOutOfView) {
+      this.#intersectionObserver?.disconnect();
+      this.#intersectionObserver = null;
+      this.#outOfView = false;
+    } else if (!this.#intersectionObserver && typeof IntersectionObserver !== "undefined") {
+      this.#outOfView = true;
+      this.#intersectionObserver = new IntersectionObserver((entries, observer) => {
+        if (this.#intersectionObserver !== observer) return;
+        this.#outOfView = !entries[entries.length - 1].isIntersecting;
+      }, { threshold: 0 });
+      this.#intersectionObserver.observe(this.#root);
     }
   }
 
@@ -2102,6 +2181,7 @@ export class Slick {
     const dots = this.#dots;
     if (!dots || this.#options.dots !== true || this.#slideCount <= this.#options.slidesToShow) return;
     for (const item of directDotItems(dots)) {
+      if (this.#options.pauseOnOutOfView && item.matches(":hover")) this.#dotsHovered = true;
       item.addEventListener("click", () => {
         this.#goToIndex(elementSiblingIndex(item) * this.#options.slidesToScroll);
         (item.firstElementChild as HTMLElement | null)?.focus?.({ preventScroll: true });
@@ -2124,6 +2204,7 @@ export class Slick {
     const track = this.#slideTrack;
     if (!list || !track) return;
 
+    if (this.#options.pauseOnOutOfView) this.#listHovered = list.matches(":hover");
     list.addEventListener("mouseenter", () => { this.#listHovered = true; }, { signal });
     list.addEventListener("mouseleave", () => {
       this.#listHovered = false;
@@ -2162,6 +2243,9 @@ export class Slick {
   #initializeFocusEvents(): void {
     const signal = this.#buildEvents?.signal;
     if (!signal) return;
+    if (this.#options.pauseOnOutOfView) {
+      this.#focussed = this.#root.contains(this.#root.ownerDocument.activeElement);
+    }
     // Focus and blur do not bubble. Focusin and focusout reach the root.
     this.#root.addEventListener("focusin", (event) => this.#focusHandlerIn(event), { signal });
     this.#root.addEventListener("focusout", () => this.#focusHandlerOut(), { signal });
@@ -2397,15 +2481,10 @@ export class Slick {
     return this;
   }
 
-  #orientationChange(): void {
-    this.#checkResponsive();
-    this.#position();
-  }
-
   pause(): this {
     if (this.#deferMutation(() => this.pause())) return this;
     this.#autoPlayClear();
-    this.#paused = true;
+    this.#manuallyPaused = true;
     return this;
   }
 
@@ -2413,11 +2492,13 @@ export class Slick {
     if (this.#deferMutation(() => this.play())) return this;
     this.#baseOptions = mergeOptions(this.#baseOptions, { autoplay: true });
     this.#computeOptions();
-    this.#paused = false;
-    this.#focussed = false;
-    this.#interrupted = false;
-    this.#listHovered = false;
-    this.#dotsHovered = false;
+    this.#manuallyPaused = false;
+    if (!this.#options.pauseOnOutOfView) {
+      this.#focussed = false;
+      this.#pageHidden = false;
+      this.#listHovered = false;
+      this.#dotsHovered = false;
+    }
     this.#autoPlay();
     return this;
   }
@@ -2483,7 +2564,11 @@ export class Slick {
     return this;
   }
 
-  #rebuild(initializing?: boolean): void {
+  #rebuild(initializing?: boolean, align = false): void {
+    const doc = this.#root.ownerDocument;
+    const focused = doc.activeElement;
+    const restoreFocus = this.#options.pauseOnOutOfView && this.#options.pauseOnFocus &&
+      focused instanceof HTMLElement && this.#root.contains(focused);
     this.#teardown(true);
     this.#rootNodes = Array.from(this.#root.childNodes);
     this.#direction = 1;
@@ -2499,10 +2584,16 @@ export class Slick {
     this.#list = null;
     this.#transformsEnabled = false;
     if (this.#destroyRequested) return;
-    this.#init();
+    this.#init(false, align);
 
     if (!initializing && !this.#destroyRequested) {
       this.#goToIndex(this.#currentSlide, false);
+    }
+    if (restoreFocus && !this.#destroyRequested && doc.activeElement === doc.body) {
+      const target = this.#root.contains(focused) && !focused.closest('[aria-hidden="true"]')
+        ? focused : undefined;
+      this.#focusSlideOrList(target);
+      this.#focussed = this.#root.contains(doc.activeElement);
     }
   }
 
@@ -2546,22 +2637,34 @@ export class Slick {
     this.#position();
     if (this.#destroyRequested) return;
     this.#initializeFocusEvents();
-    this.#paused = !this.#options.autoplay;
     this.#autoPlay();
     fireEvent(this.#root, "reInit", { slick: this });
   }
 
-  #resize(): void {
-    const windowWidth = window.innerWidth;
+  #rootWidth(): number {
+    return this.#root.getClientRects().length ? getContentWidth(this.#root) : 0;
+  }
 
-    if (windowWidth !== this.#windowWidth) {
-      clearTimeout(this.#windowDelay);
-      this.#windowDelay = window.setTimeout(() => {
-        this.#windowWidth = window.innerWidth;
-        this.#checkResponsive();
-        if (!this.#destroyed) this.#position();
-      }, 50);
-    }
+  #scheduleResize(force = false): void {
+    if (this.#destroyed || this.#destroyRequested) return;
+    this.#forceResize ||= force;
+    if (this.#resizeFrame !== null) return;
+    this.#resizeFrame = window.requestAnimationFrame(() => {
+      this.#resizeFrame = null;
+      const windowWidth = window.innerWidth;
+      const viewportChanged = this.#forceResize || this.#windowWidth !== windowWidth;
+      this.#forceResize = false;
+      this.#windowWidth = windowWidth;
+      const width = typeof ResizeObserver === "undefined" ? undefined : this.#rootWidth();
+      if (width === 0) {
+        this.#layoutWidth = 0;
+        if (viewportChanged) this.#checkResponsive();
+        return;
+      }
+      if (!viewportChanged && (!this.#resizeObserver || width === this.#layoutWidth)) return;
+      // A breakpoint rebuild already positions the new track with the new options.
+      if (!this.#checkResponsive()) this.#position();
+    });
   }
 
   removeSlide(index: number | boolean, removeBefore?: boolean, removeAll?: boolean): this {
@@ -2734,13 +2837,12 @@ export class Slick {
     if (this.#destroyed || this.#destroyRequested) return this;
     const source = typeof option === "string" ? { [option]: value } : option;
     if (!source || typeof source !== "object") return this;
-    if (Object.prototype.hasOwnProperty.call(source, "on") ||
-        Object.prototype.hasOwnProperty.call(source, "signal")) {
+    if (hasOwnProperty.call(source, "on") || hasOwnProperty.call(source, "signal")) {
       throw new TypeError("Slick: setOption cannot change on or signal. Pass them when creating the carousel.");
     }
 
     const entries = Object.keys(source)
-      .filter((key) => Object.prototype.hasOwnProperty.call(Slick.defaults, key) || key === "onClone")
+      .filter((key) => hasOwnProperty.call(Slick.defaults, key) || key === "onClone")
       .map((key) => [key, source[key as keyof SlickOptions]] as const)
       .filter(([, setting]) => setting !== undefined);
     if (entries.length === 0) return this;
@@ -2775,8 +2877,7 @@ export class Slick {
   #applyLiveOptions(previous: EffectiveOptions): void {
     const { autoplay, autoplaySpeed, draggable, fade, pauseOnFocus, zIndex } = this.#options;
     if (autoplay !== previous.autoplay) {
-      this.#paused = !autoplay;
-      this.#interrupted = this.#root.ownerDocument.hidden;
+      this.#pageHidden = this.#root.ownerDocument.hidden;
     }
     if (autoplay !== previous.autoplay || autoplaySpeed !== previous.autoplaySpeed) this.#autoPlay();
     if (draggable !== previous.draggable) this.#list?.classList.toggle("draggable", draggable);
@@ -2799,11 +2900,18 @@ export class Slick {
 
   #position(): void {
     if (this.#destroyed || this.#destroyRequested) return;
+    const canObserve = typeof ResizeObserver !== "undefined";
+    if (canObserve) {
+      this.#layoutWidth = this.#rootWidth();
+      if (this.#layoutWidth === 0) return;
+    }
     this.#setDimensions();
     this.#setHeight();
     if (this.#options.fade === false)
       this.#setCSS(this.#getLeft(this.#currentSlide));
     else this.#setFade();
+    // Measure after our own writes so a resulting observer callback is a no-op.
+    if (canObserve && this.#options.observeResize) this.#layoutWidth = this.#rootWidth();
     fireEvent(this.#root, "setPosition", { slick: this });
   }
 
@@ -3341,7 +3449,7 @@ export class Slick {
 
   #visibility(): void {
     if (this.#options.autoplay) {
-      this.#interrupted = !!document.hidden;
+      this.#pageHidden = document.hidden;
     }
   }
 

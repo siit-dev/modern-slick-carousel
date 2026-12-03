@@ -6,6 +6,7 @@ import {
   dragMouse,
   fixture,
   getOption,
+  goTo,
   listenerCounts,
   mount,
   next,
@@ -47,11 +48,21 @@ for (const first of ["main", "thumbnails"] as const) {
     let thumbs: number;
     if (first === "main") {
       main = await mountMain();
+      await goTo(page, main, 2);
       thumbs = await mountThumbs();
     } else {
       thumbs = await mountThumbs();
+      await goTo(page, thumbs, 2);
       main = await mountMain();
     }
+    expect(await current(page, main)).toBe(2);
+    expect(await current(page, thumbs)).toBe(2);
+
+    // Return to the start so thumbnail 1 is visible (two thumbnails show at a time).
+    await goTo(page, main, 0);
+    expect(await current(page, thumbs)).toBe(0);
+    await recordEvents(page, main, ["afterChange"]);
+    await recordEvents(page, thumbs, ["afterChange"]);
 
     await page.locator('#thumbs .slick-slide[data-slick-index="1"]').click();
     expect(await current(page, main)).toBe(1);
@@ -61,8 +72,48 @@ for (const first of ["main", "thumbnails"] as const) {
     expect(await current(page, main)).toBe(2);
     expect(await current(page, thumbs)).toBe(2);
     await expect(page.locator("#thumbs .slick-current")).toHaveText("C");
+    const changes = [
+      { name: "afterChange", currentSlide: 1 },
+      { name: "afterChange", currentSlide: 2 },
+    ];
+    expect(await readEvents(page, main)).toEqual(changes);
+    expect(await readEvents(page, thumbs)).toEqual(changes);
   });
 }
+
+for (const source of ["settings", "data-slick"] as const) {
+  test(`asNavFor respects an explicit initialSlide from ${source}`, async ({ page }) => {
+    await page.goto(fixture);
+    await mount(page, root, { ...instant, initialSlide: 2 });
+    const markup = source === "data-slick" ? ` data-slick='{"initialSlide":0}'` : "";
+    const id = await mount(page, `<div${markup}><div>A</div><div>B</div><div>C</div></div>`, {
+      ...instant, asNavFor: root, initialSlide: source === "settings" ? 0 : undefined,
+    });
+    expect(await current(page, id)).toBe(0);
+  });
+}
+
+for (const infinite of [true, false]) {
+  test(`asNavFor clamps alignment to ${infinite ? "the last slide" : "the finite viewport bound"}`, async ({ page }) => {
+    await page.goto(fixture);
+    await mount(page, root, { ...instant, initialSlide: 2 });
+    const id = await mount(page, "<div><div>A</div><div>B</div></div>", {
+      ...instant, asNavFor: root, infinite, slidesToShow: infinite ? 1 : 2,
+    });
+    expect(await current(page, id)).toBe(infinite ? 1 : 0);
+  });
+}
+
+test("asNavFor aligns using the effective responsive slide count", async ({ page }) => {
+  await page.setViewportSize({ width: 800, height: 600 });
+  await page.goto(fixture);
+  await mount(page, root, { ...instant, initialSlide: 2 });
+  const id = await mount(page, "<div><div>A</div><div>B</div><div>C</div></div>", {
+    ...instant, asNavFor: root, infinite: false,
+    responsive: [{ breakpoint: 900, settings: { slidesToShow: 2 } }],
+  });
+  expect(await current(page, id)).toBe(1);
+});
 
 test.describe("autoplay", () => {
   const autoplaySpeed = 200;
