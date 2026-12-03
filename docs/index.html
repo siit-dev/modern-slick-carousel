@@ -164,7 +164,7 @@
                 // To use a static layout below 480px, replace the last entry with:
                 // { breakpoint: 480, settings: "unslick" }
                 // This destroys the instance after a slick:unslick event.
-                // Create a new one when the carousel should return.
+                // Add reslick: true to suspend it instead and rebuild it above 480px.
               ],
             });
           </script>
@@ -636,7 +636,95 @@ controller.abort();</code></pre>
           <li>Create the carousel when its root is connected. By default Slick observes the root’s width and lays out when a hidden carousel becomes visible.</li>
           <li>With <code>observeResize: false</code>, or without <code>ResizeObserver</code>, call <code>setPosition()</code> after showing a hidden carousel or resizing its container.</li>
           <li>Call <code>destroy()</code> (or abort its <code>signal</code>) before removing or replacing the root.</li>
-          <li>A responsive <code>"unslick"</code> setting destroys the instance. Create a new one when the root should become a carousel again. A destroyed instance is not reused.</li>
+          <li>A responsive <code>"unslick"</code> setting destroys the instance. Create a new one when the root should become a carousel again, or set <code>reslick: true</code> to make it reversible. A destroyed instance is not reused.</li>
+        </ul>
+
+        <h3 id="reslick">Reversible unslick</h3>
+        <p>
+          With <code>reslick: true</code>, an <code>"unslick"</code> breakpoint suspends the carousel instead of
+          destroying it. The instance stays registered, keeps its subscriptions and keeps watching its
+          breakpoints. Leaving the breakpoint builds it again at the slide it showed before. That replaces the
+          usual re-creation code:
+        </p>
+        <pre tabindex="0" aria-label="Re-creating a carousel after a responsive unslick, before reslick"><code class="language-ts">// Before: re-create the carousel when the viewport qualifies again
+const options = {
+  slidesToShow: 4,
+  responsive: [{ breakpoint: 768, settings: "unslick" }],
+};
+const wide = matchMedia("(min-width: 768px)");
+const mount = () =&gt; {
+  if (wide.matches &amp;&amp; !Slick.getInstance(root)) Slick.init(root, options);
+};
+wide.addEventListener("change", mount);
+mount();</code></pre>
+        <pre tabindex="0" aria-label="The same carousel with reslick"><code class="language-ts">// After
+Slick.init(root, {
+  slidesToShow: 4,
+  reslick: true,
+  responsive: [{ breakpoint: 768, settings: "unslick" }],
+});</code></pre>
+
+        <table class="reference states" role="table" aria-labelledby="reslick">
+          <thead role="rowgroup">
+            <tr role="row">
+              <th scope="col" role="columnheader"></th>
+              <th scope="col" role="columnheader">Active</th>
+              <th scope="col" role="columnheader">Suspended</th>
+              <th scope="col" role="columnheader">Destroyed</th>
+            </tr>
+          </thead>
+          <tbody role="rowgroup">
+            <tr role="row">
+              <th scope="row" role="rowheader">DOM</th>
+              <td role="cell" data-label="Active">Built</td>
+              <td role="cell" data-label="Suspended">Restored, as after <code>destroy()</code></td>
+              <td role="cell" data-label="Destroyed">Restored</td>
+            </tr>
+            <tr role="row">
+              <th scope="row" role="rowheader"><code>Slick.getInstance(root)</code></th>
+              <td role="cell" data-label="Active">The instance</td>
+              <td role="cell" data-label="Suspended">The same instance</td>
+              <td role="cell" data-label="Destroyed"><code>undefined</code></td>
+            </tr>
+            <tr role="row">
+              <th scope="row" role="rowheader"><code>destroyed</code> / <code>suspended</code></th>
+              <td role="cell" data-label="Active"><code>false</code> / <code>false</code></td>
+              <td role="cell" data-label="Suspended"><code>false</code> / <code>true</code></td>
+              <td role="cell" data-label="Destroyed"><code>true</code> / <code>false</code></td>
+            </tr>
+            <tr role="row">
+              <th scope="row" role="rowheader"><code>on</code> handlers and <code>slick.on()</code> subscriptions</th>
+              <td role="cell" data-label="Active">Kept</td>
+              <td role="cell" data-label="Suspended">Kept</td>
+              <td role="cell" data-label="Destroyed">Removed after <code>destroy</code></td>
+            </tr>
+            <tr role="row">
+              <th scope="row" role="rowheader">Build listeners, autoplay timer, <code>pauseOnOutOfView</code> observer</th>
+              <td role="cell" data-label="Active">Live</td>
+              <td role="cell" data-label="Suspended">Released</td>
+              <td role="cell" data-label="Destroyed">Released</td>
+            </tr>
+            <tr role="row">
+              <th scope="row" role="rowheader">Breakpoint watching (window resize and orientation; the root’s size for <code>respondTo: "slider"</code> or <code>"min"</code>)</th>
+              <td role="cell" data-label="Active">Live</td>
+              <td role="cell" data-label="Suspended">Kept</td>
+              <td role="cell" data-label="Destroyed">Released</td>
+            </tr>
+            <tr role="row">
+              <th scope="row" role="rowheader">Aborting <code>signal</code></th>
+              <td role="cell" data-label="Active">Destroys</td>
+              <td role="cell" data-label="Suspended">Destroys</td>
+              <td role="cell" data-label="Destroyed">No effect</td>
+            </tr>
+          </tbody>
+        </table>
+        <ul>
+          <li>Entering an <code>"unslick"</code> breakpoint fires <code>unslick</code> with the breakpoint, and no <code>destroy</code>.</li>
+          <li>Leaving it builds the carousel with the new breakpoint’s options, restores the remembered slide (clamped to the new range), then fires <code>reInit</code> and <code>breakpoint</code>.</li>
+          <li>If the first matching breakpoint is <code>"unslick"</code>, the instance starts suspended: the DOM is untouched and no event fires. Check <code>suspended</code> for the initial state. The first build fires <code>init</code>; later builds fire <code>reInit</code>.</li>
+          <li>While suspended, navigation and slide methods do nothing and return the instance; change the root’s children directly and the next build uses them. <code>play()</code> and <code>pause()</code> set the autoplay state for the next build. <code>setOption()</code> stores the change and builds immediately if the active breakpoint no longer resolves to <code>"unslick"</code>. <code>getOption()</code> returns the base options.</li>
+          <li><code>destroy()</code> is final in every state. From the suspended state it leaves the DOM as it is and fires <code>destroy</code>.</li>
+          <li><code>reslick</code> belongs to the instance: set it in the creation options, in <code>data-slick</code> or with <code>setOption()</code>. It is ignored inside <code>responsive</code> settings.</li>
         </ul>
       </div>
     </section>
@@ -874,7 +962,13 @@ controller.abort();</code></pre>
               <th scope="row" role="rowheader"><code>responsive</code></th>
               <td role="cell" data-label="Type"><code>SlickResponsiveBlock[] | null</code></td>
               <td role="cell" data-label="Default"><code>null</code></td>
-              <td role="cell" data-label="Description">Breakpoint blocks <code>{ breakpoint: number, settings: Partial&lt;SlickOptions&gt; | "unslick" }</code>. A matching <code>"unslick"</code> block destroys the instance. Setting <code>responsive</code> replaces the whole list.</td>
+              <td role="cell" data-label="Description">Breakpoint blocks <code>{ breakpoint: number, settings: Partial&lt;SlickOptions&gt; | "unslick" }</code>. A matching <code>"unslick"</code> block destroys the instance, or suspends it with <code>reslick: true</code>. Setting <code>responsive</code> replaces the whole list.</td>
+            </tr>
+            <tr id="option-reslick" data-option="reslick" role="row">
+              <th scope="row" role="rowheader"><code>reslick</code></th>
+              <td role="cell" data-label="Type"><code>boolean</code></td>
+              <td role="cell" data-label="Default"><code>false</code></td>
+              <td role="cell" data-label="Description"><strong>Live.</strong> Suspend at an <code>"unslick"</code> breakpoint instead of destroying, and build again when it no longer matches. Ignored inside <code>responsive</code> settings. See <a href="#reslick">Reversible unslick</a>.</td>
             </tr>
             <tr id="option-rows" data-option="rows" role="row">
               <th scope="row" role="rowheader"><code>rows</code></th>
@@ -1063,12 +1157,12 @@ unsubscribe();</code></pre>
             <tr data-event="init" role="row">
               <th scope="row" role="rowheader"><code>slick:init</code></th>
               <td role="cell" data-label="Detail"><code>{ slick }</code></td>
-              <td role="cell" data-label="When it fires">Synchronously during creation, once the carousel is built. Not fired when the first responsive match is <code>"unslick"</code>.</td>
+              <td role="cell" data-label="When it fires">Synchronously during creation, once the carousel is built. Not fired when the first responsive match is <code>"unslick"</code>; with <code>reslick: true</code> it fires at the first build instead.</td>
             </tr>
             <tr data-event="reInit" role="row">
               <th scope="row" role="rowheader"><code>slick:reInit</code></th>
               <td role="cell" data-label="Detail"><code>{ slick }</code></td>
-              <td role="cell" data-label="When it fires">After a rebuild, for example after adding, removing or filtering slides.</td>
+              <td role="cell" data-label="When it fires">After a rebuild, for example after adding, removing or filtering slides, and when a suspended <code>reslick</code> carousel is built again.</td>
             </tr>
             <tr data-event="destroy" role="row">
               <th scope="row" role="rowheader"><code>slick:destroy</code></th>
@@ -1078,7 +1172,7 @@ unsubscribe();</code></pre>
             <tr data-event="unslick" role="row">
               <th scope="row" role="rowheader"><code>slick:unslick</code></th>
               <td role="cell" data-label="Detail"><code>{ slick, breakpoint }</code></td>
-              <td role="cell" data-label="When it fires">Before a responsive <code>"unslick"</code> (or the jQuery <code>unslick</code> command, with <code>breakpoint: null</code>) destroys the carousel.</td>
+              <td role="cell" data-label="When it fires">Before a responsive <code>"unslick"</code> (or the jQuery <code>unslick</code> command, with <code>breakpoint: null</code>) destroys the carousel. With <code>reslick: true</code> it suspends the carousel and no <code>destroy</code> follows.</td>
             </tr>
             <tr data-event="breakpoint" role="row">
               <th scope="row" role="rowheader"><code>slick:breakpoint</code></th>
@@ -1246,7 +1340,7 @@ unsubscribe();</code></pre>
             </tr>
             <tr data-getter="slides" role="row">
               <th scope="row" role="rowheader"><code>slides</code></th>
-              <td role="cell" data-label="Description">A read-only snapshot of the managed slides, excluding loop clones. With <code>rows</code> above <code>0</code> these are the generated grid slides.</td>
+              <td role="cell" data-label="Description">A read-only snapshot of the managed slides, excluding loop clones. With <code>rows</code> above <code>0</code> these are the generated grid slides. While suspended, the root’s slide elements before any filter.</td>
             </tr>
             <tr data-getter="slideCount" role="row">
               <th scope="row" role="rowheader"><code>slideCount</code></th>
@@ -1254,7 +1348,7 @@ unsubscribe();</code></pre>
             </tr>
             <tr data-getter="currentSlide" role="row">
               <th scope="row" role="rowheader"><code>currentSlide</code></th>
-              <td role="cell" data-label="Description">The current slide index.</td>
+              <td role="cell" data-label="Description">The current slide index. While suspended, the slide the carousel resumes at.</td>
             </tr>
             <tr data-getter="animating" role="row">
               <th scope="row" role="rowheader"><code>animating</code></th>
@@ -1266,7 +1360,11 @@ unsubscribe();</code></pre>
             </tr>
             <tr data-getter="scrollable" role="row">
               <th scope="row" role="rowheader"><code>scrollable</code></th>
-              <td role="cell" data-label="Description"><code>true</code> when the current build has more slides than fit; <code>false</code> when everything fits or after destroy. Compare it in a <code>setPosition</code> handler to style carousels that fit.</td>
+              <td role="cell" data-label="Description"><code>true</code> when the current build has more slides than fit; <code>false</code> when everything fits, or the instance is suspended or destroyed. Compare it in a <code>setPosition</code> handler to style carousels that fit.</td>
+            </tr>
+            <tr data-getter="suspended" role="row">
+              <th scope="row" role="rowheader"><code>suspended</code></th>
+              <td role="cell" data-label="Description"><code>true</code> while a <code>reslick</code> carousel is unbuilt inside an <code>"unslick"</code> breakpoint. See <a href="#reslick">Reversible unslick</a>.</td>
             </tr>
             <tr data-getter="destroyed" role="row">
               <th scope="row" role="rowheader"><code>destroyed</code></th>
@@ -1418,6 +1516,7 @@ $(".js-carousel").on("afterChange.gallery", (event, slick, current) =&gt; {});</
             <tr role="row"><th scope="row" role="rowheader"><code>setOption(key, value, true)</code></th><td role="cell" data-label="4.0"><code>setOption(key, value)</code>; structural changes rebuild automatically.</td></tr>
             <tr role="row"><th scope="row" role="rowheader"><code>root.addEventListener("afterChange", …)</code> with <code>detail = [slick, current]</code></th><td role="cell" data-label="4.0"><code>root.addEventListener("slick:afterChange", …)</code> with <code>detail = { slick, currentSlide }</code>; not cancelable</td></tr>
             <tr role="row"><th scope="row" role="rowheader"><code>slick.on("afterChange.ns", (event, slick, current) =&gt; …)</code></th><td role="cell" data-label="4.0"><code>const off = slick.on("afterChange", ({ currentSlide }) =&gt; …)</code>: one short name, no namespaces, <code>return false</code> has no effect, removed after <code>destroy</code></td></tr>
+            <tr role="row"><th scope="row" role="rowheader"><code>matchMedia</code> code that re-creates the carousel after a responsive <code>"unslick"</code></th><td role="cell" data-label="4.0"><code>reslick: true</code> (see <a href="#reslick">Reversible unslick</a>)</td></tr>
             <tr role="row"><th scope="row" role="rowheader">Listener added before <code>new Slick()</code> for <code>init</code></th><td role="cell" data-label="4.0">Still works with <code>slick:init</code>, or pass the <code>on</code> option</td></tr>
             <tr role="row"><th scope="row" role="rowheader">Importing <code>./jquery</code> registered <code>$.fn.slick</code></th><td role="cell" data-label="4.0">Call <code>registerJQueryPlugin($)</code></td></tr>
             <tr role="row"><th scope="row" role="rowheader">ES2020, older browsers</th><td role="cell" data-label="4.0">ES2022: Chrome 88, Firefox 90, Safari 15.4 or later</td></tr>
@@ -1433,7 +1532,7 @@ $(".js-carousel").on("afterChange.gallery", (event, slick, current) =&gt; {});</
         <h3>Pitfalls</h3>
         <ul>
           <li>The default <code>rows: 1</code> wraps every slide in generated grid elements, as Slick 1.8.1 does, so <code>.slick-slide</code>, <code>slides</code> and inline slide widths refer to the wrappers. Set <code>rows: 0</code> to keep your own elements as the slides.</li>
-          <li>A responsive <code>"unslick"</code> destroys the instance, and nothing re-creates it for you.</li>
+          <li>A responsive <code>"unslick"</code> destroys the instance, and nothing re-creates it for you, unless you set <code>reslick: true</code>.</li>
           <li><code>play()</code> turns <code>autoplay</code> on. Resume only carousels your code paused.</li>
           <li><code>paused</code> is also <code>true</code> when autoplay is off, not only after <code>pause()</code>.</li>
           <li><code>destroy()</code> returns <code>undefined</code>, so it ends a chain.</li>

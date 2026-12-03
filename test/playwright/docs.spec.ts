@@ -57,7 +57,7 @@ test("the docs load every demo and the complete API reference using local resour
     rows.map((row) => row.getAttribute("data-getter")),
   );
   expect(getterRows).toEqual([
-    "element", "slides", "slideCount", "currentSlide", "animating", "paused", "scrollable", "destroyed",
+    "element", "slides", "slideCount", "currentSlide", "animating", "paused", "scrollable", "suspended", "destroyed",
   ]);
   const methodRows = await page.locator("#methods tr[data-method]").evaluateAll((rows) =>
     rows.map((row) => row.getAttribute("data-method")),
