@@ -11,9 +11,10 @@ Use the getters and documented methods to inspect and control an instance.
 
 ## Documentation
 
-The repository's `docs/` folder contains a documentation site with live demos
-and the full settings, events and methods reference. Run `npm run docs:build`,
-then `npm run docs:serve` and open <http://127.0.0.1:4174/>.
+The documentation site, with live demos and the full settings, events and
+methods reference, is at <https://siit-dev.github.io/modern-slick-carousel/>.
+Its source is the repository's `docs/` folder. To preview a local change, run
+`npm run docs:build`, then `npm run docs:serve` and open <http://127.0.0.1:4174/>.
 
 ## Install
 
