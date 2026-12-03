@@ -1,7 +1,7 @@
 import { defineConfig } from "tsup";
 
 export default defineConfig({
-  entry: { "modern-slick": "src/index.ts", jquery: "src/jquery.ts" },
+  entry: { "modern-slick": "src/index.ts", jquery: "src/jquery.ts", element: "src/element.ts" },
   format: ["esm"],
   splitting: true,
   dts: true,

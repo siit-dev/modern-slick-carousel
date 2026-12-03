@@ -34,6 +34,7 @@ bridge uses a separately supplied jQuery.
 | Entry point | Purpose |
 | --- | --- |
 | `@smartimpact-it/modern-slick-carousel` | Native carousel with image lazy-loading. |
+| `@smartimpact-it/modern-slick-carousel/element` | `<slick-carousel>` custom element. Loads the carousel code when the first element starts. |
 | `@smartimpact-it/modern-slick-carousel/jquery` | Optional transitional jQuery plugin bridge. |
 
 Import `slick.css` for layout and optionally `slick-theme.css` for the default
@@ -180,6 +181,74 @@ Slick.init(".product-grid", {
 - With `respondTo: "slider"` or `"min"`, the root's size right after Slick builds
   or suspends counts as already measured. A root whose width depends on its
   content therefore can't keep switching between the two states.
+
+## Custom element
+
+The `./element` entry provides `<slick-carousel>`, which runs a carousel on its
+own children for as long as it's connected. Register it once:
+
+```js
+import { defineSlickElement } from "@smartimpact-it/modern-slick-carousel/element";
+import "@smartimpact-it/modern-slick-carousel/slick.css";
+
+defineSlickElement();
+```
+
+```html
+<slick-carousel
+  loading="lazy"
+  options='{"slidesToShow": 4, "responsive": [{"breakpoint": 768, "settings": "unslick"}]}'
+>
+  <div>First slide</div>
+  <div>Second slide</div>
+</slick-carousel>
+```
+
+- **Options.** The `options` attribute takes JSON. The `options` property takes
+  an object, including `on`, `signal` and callbacks such as `customPaging`, and
+  overrides the attribute key by key. The element's `data-slick` still applies
+  on top, as on any Slick root. Changing the attribute or the property rebuilds
+  a running carousel.
+- **`reslick`** defaults to `true` on the element, so an `"unslick"` breakpoint
+  suspends the carousel and leaving it builds it again. Pass `"reslick": false`
+  for a one-way unslick.
+- **Start.** The carousel starts once the parser has finished the element's
+  children. With `loading="lazy"`, it waits until the element comes within
+  `lazy-margin` of the viewport (default `500px 0px`). `activate()` starts it at
+  once. A starting carousel also activates the `<slick-carousel>` elements named
+  in its `asNavFor`, so a lazy thumbnail strip follows its gallery.
+- **Registering before the page is parsed.** Browsers don't report when an
+  element's children are complete. While the page is still loading, the
+  element treats its children as complete once it, or one of its ancestors, has
+  a following node. A script that adds a node after an ancestor while the
+  carousel's children are still arriving can make it start too early. Register
+  from a module or `defer` script, which runs after parsing, to avoid this.
+- **Failures.** If the carousel can't start, for example because of an invalid
+  option, the element logs the error. `activate()`, new options or reconnecting
+  try again. Browsers usually remember a failed download of the carousel code,
+  so that case needs a page reload.
+- **Instance.** `slick` returns the instance once created. `ready` resolves
+  with it, and `activate()` returns the same promise.
+  `Slick.getInstance(element)` returns the same instance. Listen for `slick:*`
+  events on the element.
+- **Removal.** Removing the element destroys the carousel and restores its
+  children. Moving it within one task keeps the carousel. When it's connected
+  again, it builds a new carousel, and `ready` resolves with that one.
+- **Inside another carousel.** In an infinite carousel, loop clones of a built
+  `<slick-carousel>` are static copies, without their own instance.
+- **Loading.** The entry is about 1.7 KB gzipped. It imports the carousel code
+  the first time an element starts, so a page whose carousels are all lazy and
+  below the fold loads Slick only when the first one approaches. Import the
+  package root as well to load it with the page, for example for a carousel
+  above the fold. Both share one copy of the code and one instance registry.
+- **Names.** `defineSlickElement(name)` registers another name with its own
+  class, and returns the class already registered under that name. It returns
+  `undefined` where there's no custom element registry, for example during
+  server rendering. Subclass `SlickCarouselElement` to build your own element;
+  call `super` from the lifecycle callbacks you override. Of its observed
+  attributes, only `options` rebuilds the carousel.
+- **Styles.** `slick.css` gives `slick-carousel` `display: block`. Give an
+  element registered under another name the same rule.
 
 ## Options
 

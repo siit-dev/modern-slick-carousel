@@ -31,8 +31,47 @@ function resolvePath(root, urlPath) {
   return filePath;
 }
 
+// Streamed pages that define <slick-carousel> while the document is still loading. The
+// first stops inside the element; the second stops after a complete element.
+const streamedPages = {
+  "/__stream/element": [
+    `<slick-carousel id="streamed" options='{"speed": 0}'><div class="panel">A</div>`,
+    `<div class="panel">B</div><div class="panel">C</div></slick-carousel></body></html>`,
+    1500,
+  ],
+  "/__stream/element-early": [
+    `<slick-carousel id="streamed" options='{"speed": 0}'><div class="panel">A</div>
+     <div class="panel">B</div><div class="panel">C</div></slick-carousel><p>After</p>`,
+    `<p>End</p></body></html>`,
+    3000,
+  ],
+};
+
+function streamElementPage(res, [first, rest, delay]) {
+  res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+  res.write(`<!doctype html><html><head>
+    <link rel="stylesheet" href="/slick/slick.css">
+    <script>
+      document.addEventListener("slick:init", () => {
+        window.startedWhileLoading = document.readyState === "loading";
+      }, { once: true });
+      import("/dist/element.js").then((module) => {
+        module.defineSlickElement();
+        window.definedWhileLoading = document.readyState === "loading";
+      });
+    </script>
+    </head><body><!-- ${" ".repeat(2048)} -->
+    ${first}`);
+  setTimeout(() => res.end(rest), delay);
+}
+
 export function createStaticServer(root = defaultRoot) {
   return http.createServer(async (req, res) => {
+    const streamed = streamedPages[req.url || ""];
+    if (streamed) {
+      streamElementPage(res, streamed);
+      return;
+    }
     const filePath = resolvePath(root, req.url || "/");
     if (!filePath) {
       res.writeHead(403).end("Forbidden");

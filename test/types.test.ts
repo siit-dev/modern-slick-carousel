@@ -243,3 +243,17 @@ slick.getLeft(0);
 import type { SlickTarget } from "../dist/modern-slick";
 type NavFor = Assert<Equal<SlickOptions["asNavFor"], SlickTarget>>;
 const navTargets: SlickTarget[] = ["#thumbs", root, [root], root.children, null, undefined];
+
+// Custom element entry.
+import { defineSlickElement, SlickCarouselElement } from "../dist/element";
+const queried = document.querySelector("slick-carousel");
+type Queried = Assert<Equal<typeof queried, SlickCarouselElement | null>>;
+declare const carousel: SlickCarouselElement;
+type ElementSlick = Assert<Equal<typeof carousel.slick, Slick | undefined>>;
+type ElementReady = Assert<Equal<typeof carousel.ready, Promise<Slick>>>;
+type Activate = Assert<Equal<ReturnType<typeof carousel.activate>, Promise<Slick>>>;
+carousel.options = { slidesToShow: 2, on: { init({ slick }) { slick.next(); } } };
+// @ts-expect-error the instance is read-only
+carousel.slick = undefined;
+const definedElement = defineSlickElement("product-carousel");
+type DefinedElement = Assert<Equal<typeof definedElement, typeof SlickCarouselElement | undefined>>;
