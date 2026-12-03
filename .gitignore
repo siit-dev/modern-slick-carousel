@@ -7,3 +7,4 @@ dist/
 test-results/
 *.tgz
 .claude/
+_site/

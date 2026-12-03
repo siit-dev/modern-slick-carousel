@@ -9,6 +9,12 @@ This is a migration target, **not a drop-in replacement** for the original
 jQuery plugin. The native API below is the supported integration surface.
 Use the getters and documented methods to inspect and control an instance.
 
+## Documentation
+
+The repository's `docs/` folder contains a documentation site with live demos
+and the full settings, events and methods reference. Run `npm run docs:build`,
+then `npm run docs:serve` and open <http://127.0.0.1:4174/>.
+
 ## Install
 
 ```sh
@@ -567,6 +573,9 @@ and option handling shares the own-property checks.
 
 For the interactive native playground, build the package, serve the project
 root (for example, `npx serve .`), and visit `/demo/`.
+
+Build the documentation site with `npm run docs:build` and preview it with
+`npm run docs:serve`. `npm run test:playwright` builds it first and tests it.
 
 ## License and upstream
 

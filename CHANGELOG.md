@@ -77,6 +77,8 @@ This project follows [Semantic Versioning](https://semver.org/).
   `[0, 1]` and blocks autoplay below that visible fraction. `true` and `0`
   use any intersection. Updating the effective setting replaces its observer.
   Returning to view preserves manual, hover, focus and swipe pauses.
+- A documentation site in `docs/` with live demos and the 4.0 settings, events
+  and methods reference (`npm run docs:build`, `npm run docs:serve`).
 
 ### Fixes
 

@@ -1,0 +1,1466 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Live demos and the native TypeScript API reference for modern-slick-carousel.">
+  <title>modern-slick-carousel</title>
+  <link rel="icon" href="img/fade-1.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="lib/slick.css">
+  <link rel="stylesheet" href="lib/slick-theme.css">
+  <link rel="stylesheet" href="assets/site.css">
+  <script type="importmap">
+    {
+      "imports": {
+        "@smartimpact-it/modern-slick-carousel": "./lib/modern-slick.js"
+      }
+    }
+  </script>
+  <script type="module" src="assets/site.js"></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+  <header class="site-header">
+    <div class="wrap">
+      <h1>modern-<wbr>slick-<wbr>carousel</h1>
+      <p class="tagline">the last carousel you'll ever need — now without jQuery</p>
+      <span class="version">v{{version}}</span>
+      <nav class="site-nav" aria-label="Documentation">
+        <a href="#demos">Demos</a>
+        <a href="#getting-started">Usage</a>
+        <a href="#settings">Settings</a>
+        <a href="#events">Events</a>
+        <a href="#methods">Methods</a>
+        <a href="#migration">Migration</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main" tabindex="-1">
+    <section class="band band-blue" id="features" aria-labelledby="features-title">
+      <div class="wrap">
+        <h2 class="section-title" id="features-title">Features</h2>
+        <ul class="feature-list">
+          <li>Responsive breakpoints with per-breakpoint settings</li>
+          <li>CSS transitions for sliding and fading</li>
+          <li>Mouse, touch and pen swipes with Pointer Events</li>
+          <li>Infinite looping</li>
+          <li>Keyboard navigation and ARIA updates</li>
+          <li>Add, remove, and filter slides</li>
+          <li>Autoplay that can pause out of view</li>
+          <li>Lays out on resize and when a hidden carousel appears</li>
+          <li>Respects reduced motion</li>
+          <li>Native DOM without jQuery</li>
+          <li>Typed TypeScript API and ES modules</li>
+          <li>Typed, bubbling <code>slick:*</code> events</li>
+        </ul>
+      </div>
+    </section>
+
+    <section class="band band-blue" id="demos" aria-labelledby="demos-title">
+      <div class="wrap">
+        <h2 class="section-title" id="demos-title">Demos</h2>
+
+        <article class="demo" id="demo-single-item">
+          <h2 id="single-item-title">Single Item</h2>
+          <div class="demo-slider single-item" role="group" aria-labelledby="single-item-title">
+            <div><h3>1</h3></div>
+            <div><h3>2</h3></div>
+            <div><h3>3</h3></div>
+            <div><h3>4</h3></div>
+            <div><h3>5</h3></div>
+            <div><h3>6</h3></div>
+          </div>
+          <div class="event-log" role="log" aria-labelledby="event-log-title">
+            <p id="event-log-title">Single Item event log</p>
+            <ol id="single-item-events"></ol>
+          </div>
+          <script type="module" data-demo="single-item">
+            import Slick from "@smartimpact-it/modern-slick-carousel";
+
+            const log = document.querySelector("#single-item-events");
+            function write(line) {
+              const item = document.createElement("li");
+              item.textContent = line;
+              log.append(item);
+              if (log.children.length > 5) log.firstElementChild.remove();
+            }
+
+            Slick.init(".single-item", {
+              dots: true,
+              // Subscribed before setup runs, so the synchronous init is logged too.
+              on: {
+                init: () => write("init"),
+                beforeChange: ({ currentSlide, nextSlide }) => write(`beforeChange ${currentSlide} → ${nextSlide}`),
+                afterChange: ({ currentSlide }) => write(`afterChange ${currentSlide}`),
+              },
+            });
+          </script>
+        </article>
+
+        <article class="demo" id="demo-multiple-items">
+          <h2 id="multiple-items-title">Multiple Items</h2>
+          <div class="demo-slider multiple-items" role="group" aria-labelledby="multiple-items-title">
+            <div><h3>1</h3></div>
+            <div><h3>2</h3></div>
+            <div><h3>3</h3></div>
+            <div><h3>4</h3></div>
+            <div><h3>5</h3></div>
+            <div><h3>6</h3></div>
+            <div><h3>7</h3></div>
+            <div><h3>8</h3></div>
+            <div><h3>9</h3></div>
+          </div>
+          <script type="module" data-demo="multiple-items">
+            import Slick from "@smartimpact-it/modern-slick-carousel";
+
+            Slick.init(".multiple-items", {
+              infinite: true,
+              slidesToShow: 3,
+              slidesToScroll: 3,
+            });
+          </script>
+        </article>
+
+        <article class="demo" id="demo-responsive-display">
+          <h2 id="responsive-display-title">Responsive Display</h2>
+          <div class="demo-slider responsive-display" role="group" aria-labelledby="responsive-display-title">
+            <div><h3>1</h3></div>
+            <div><h3>2</h3></div>
+            <div><h3>3</h3></div>
+            <div><h3>4</h3></div>
+            <div><h3>5</h3></div>
+            <div><h3>6</h3></div>
+            <div><h3>7</h3></div>
+            <div><h3>8</h3></div>
+          </div>
+          <script type="module" data-demo="responsive-display">
+            import Slick from "@smartimpact-it/modern-slick-carousel";
+
+            Slick.init(".responsive-display", {
+              dots: true,
+              infinite: false,
+              speed: 300,
+              slidesToShow: 4,
+              slidesToScroll: 4,
+              responsive: [
+                {
+                  breakpoint: 1024,
+                  settings: {
+                    slidesToShow: 3,
+                    slidesToScroll: 3,
+                    infinite: true,
+                    dots: true,
+                  },
+                },
+                {
+                  breakpoint: 600,
+                  settings: { slidesToShow: 2, slidesToScroll: 2 },
+                },
+                {
+                  breakpoint: 480,
+                  settings: { slidesToShow: 1, slidesToScroll: 1 },
+                },
+                // To use a static layout below 480px, replace the last entry with:
+                // { breakpoint: 480, settings: "unslick" }
+                // This destroys the instance after a slick:unslick event.
+                // Create a new one when the carousel should return.
+              ],
+            });
+          </script>
+        </article>
+
+        <article class="demo" id="demo-variable-width">
+          <h2 id="variable-width-title">Variable Width</h2>
+          <div class="demo-slider variable-width centered-slides" role="group" aria-labelledby="variable-width-title">
+            <div style="width: 200px"><h3>1</h3></div>
+            <div style="width: 175px"><h3>2</h3></div>
+            <div style="width: 150px"><h3>3</h3></div>
+            <div style="width: 300px"><h3>4</h3></div>
+            <div style="width: 225px"><h3>5</h3></div>
+            <div style="width: 125px"><h3>6</h3></div>
+          </div>
+          <script type="module" data-demo="variable-width">
+            import Slick from "@smartimpact-it/modern-slick-carousel";
+
+            Slick.init(".variable-width", {
+              // Keep the inline widths on the direct track children.
+              rows: 0,
+              dots: true,
+              infinite: true,
+              speed: 300,
+              slidesToShow: 1,
+              centerMode: true,
+              variableWidth: true,
+            });
+          </script>
+        </article>
+
+        <article class="demo" id="demo-adaptive-height">
+          <h2 id="adaptive-height-title">Adaptive Height</h2>
+          <div class="demo-slider adaptive-height" role="group" aria-labelledby="adaptive-height-title">
+            <div><h3 style="--slide-height: 100px">1</h3></div>
+            <div><h3 style="--slide-height: 154px">2</h3></div>
+            <div><h3 style="--slide-height: 126px">3</h3></div>
+            <div><h3 style="--slide-height: 186px">4</h3></div>
+          </div>
+          <script type="module" data-demo="adaptive-height">
+            import Slick from "@smartimpact-it/modern-slick-carousel";
+
+            Slick.init(".adaptive-height", {
+              dots: true,
+              infinite: true,
+              speed: 300,
+              slidesToShow: 1,
+              adaptiveHeight: true,
+            });
+          </script>
+        </article>
+
+        <article class="demo" id="demo-data-attribute">
+          <h2 id="data-attribute-title">Data Attribute Settings</h2>
+          <div class="demo-slider data-attribute" role="group" aria-labelledby="data-attribute-title"
+            data-slick='{"slidesToShow": 4, "slidesToScroll": 4}'>
+            <div><h3>1</h3></div>
+            <div><h3>2</h3></div>
+            <div><h3>3</h3></div>
+            <div><h3>4</h3></div>
+            <div><h3>5</h3></div>
+            <div><h3>6</h3></div>
+          </div>
+          <p>Options in the root’s <code>data-slick</code> JSON override the options passed in JavaScript. The <code>on</code> and <code>signal</code> options are ignored there.</p>
+          <script type="module" data-demo="data-attribute">
+            import Slick from "@smartimpact-it/modern-slick-carousel";
+
+            Slick.init(".data-attribute");
+          </script>
+        </article>
+
+        <article class="demo" id="demo-center-mode">
+          <h2 id="center-mode-title">Center Mode</h2>
+          <div class="demo-slider center-mode centered-slides" role="group" aria-labelledby="center-mode-title">
+            <div><h3>1</h3></div>
+            <div><h3>2</h3></div>
+            <div><h3>3</h3></div>
+            <div><h3>4</h3></div>
+            <div><h3>5</h3></div>
+            <div><h3>6</h3></div>
+          </div>
+          <script type="module" data-demo="center-mode">
+            import Slick from "@smartimpact-it/modern-slick-carousel";
+
+            Slick.init(".center-mode", {
+              centerMode: true,
+              centerPadding: "60px",
+              slidesToShow: 3,
+              responsive: [
+                {
+                  breakpoint: 768,
+                  settings: {
+                    arrows: false,
+                    centerMode: true,
+                    centerPadding: "40px",
+                    slidesToShow: 3,
+                  },
+                },
+                {
+                  breakpoint: 480,
+                  settings: {
+                    arrows: false,
+                    centerMode: true,
+                    centerPadding: "40px",
+                    slidesToShow: 1,
+                  },
+                },
+              ],
+            });
+          </script>
+        </article>
+
+        <article class="demo" id="demo-lazy-loading">
+          <h2 id="lazy-loading-title">Lazy Loading</h2>
+          <div class="demo-slider lazy-loading image-slides" role="group" aria-labelledby="lazy-loading-title">
+            <div><img data-lazy="img/lazy-1.svg" alt="Slide 1" width="320" height="180"></div>
+            <div><img data-lazy="img/lazy-2.svg" alt="Slide 2" width="320" height="180"></div>
+            <div><img data-lazy="img/lazy-3.svg" alt="Slide 3" width="320" height="180"></div>
+            <div><img data-lazy="img/lazy-4.svg" alt="Slide 4" width="320" height="180"></div>
+            <div><img data-lazy="img/lazy-5.svg" alt="Slide 5" width="320" height="180"></div>
+            <div><img data-lazy="img/lazy-6.svg" alt="Slide 6" width="320" height="180"></div>
+          </div>
+          <p>
+            Slick loads <code>img[data-lazy]</code> sources (with optional <code>data-srcset</code> and
+            <code>data-sizes</code>) from the main entry and reports each one with
+            <code>slick:lazyLoaded</code> or <code>slick:lazyLoadError</code>. Images that do not need
+            Slick’s loader can use the browser’s <code>loading="lazy"</code>.
+          </p>
+          <script type="module" data-demo="lazy-loading">
+            import Slick from "@smartimpact-it/modern-slick-carousel";
+
+            Slick.init(".lazy-loading", {
+              lazyLoad: "ondemand",
+              slidesToShow: 3,
+              slidesToScroll: 1,
+            });
+          </script>
+        </article>
+
+        <article class="demo" id="demo-autoplay">
+          <h2 id="autoplay-title">Autoplay</h2>
+          <div class="demo-slider autoplay" role="group" aria-labelledby="autoplay-title">
+            <div><h3>1</h3></div>
+            <div><h3>2</h3></div>
+            <div><h3>3</h3></div>
+            <div><h3>4</h3></div>
+            <div><h3>5</h3></div>
+            <div><h3>6</h3></div>
+          </div>
+          <div class="demo-controls">
+            <button type="button" id="autoplay-toggle">Pause autoplay</button>
+          </div>
+          <script type="module" data-demo="autoplay">
+            import Slick from "@smartimpact-it/modern-slick-carousel";
+
+            const [slick] = Slick.init(".autoplay", {
+              slidesToShow: 3,
+              slidesToScroll: 1,
+              autoplay: true,
+              autoplaySpeed: 2000,
+              // Advance only while at least half of the carousel is visible.
+              pauseOnOutOfView: 0.5,
+            });
+
+            const toggle = document.querySelector("#autoplay-toggle");
+            toggle.addEventListener("click", () => {
+              if (slick.paused) {
+                slick.play();
+              } else {
+                slick.pause();
+              }
+              toggle.textContent = slick.paused ? "Resume autoplay" : "Pause autoplay";
+            });
+          </script>
+        </article>
+
+        <article class="demo" id="demo-fade">
+          <h2 id="fade-title">Fade</h2>
+          <div class="demo-slider fade image-slides" role="group" aria-labelledby="fade-title">
+            <div><img src="img/fade-1.svg" alt="Slide 1" width="600" height="225"></div>
+            <div><img src="img/fade-2.svg" alt="Slide 2" width="600" height="225"></div>
+            <div><img src="img/fade-3.svg" alt="Slide 3" width="600" height="225"></div>
+          </div>
+          <script type="module" data-demo="fade">
+            import Slick from "@smartimpact-it/modern-slick-carousel";
+
+            Slick.init(".fade", {
+              dots: true,
+              infinite: true,
+              speed: 500,
+              fade: true,
+              cssEase: "linear",
+            });
+          </script>
+        </article>
+
+        <article class="demo" id="demo-add-remove">
+          <h2 id="add-remove-title">Add &amp; Remove</h2>
+          <div class="demo-slider add-remove" role="group" aria-labelledby="add-remove-title">
+            <div><h3>1</h3></div>
+          </div>
+          <div class="demo-controls">
+            <button type="button" id="add-slide">Add slide</button>
+            <button type="button" id="remove-slide">Remove slide</button>
+          </div>
+          <script type="module" data-demo="add-remove">
+            import Slick from "@smartimpact-it/modern-slick-carousel";
+
+            const [slick] = Slick.init(".add-remove", {
+              // Keep existing and inserted slides at the same DOM level.
+              rows: 0,
+              slidesToShow: 3,
+              slidesToScroll: 3,
+            });
+
+            const add = document.querySelector("#add-slide");
+            const remove = document.querySelector("#remove-slide");
+            let nextNumber = 2;
+
+            add.addEventListener("click", () => {
+              const slide = document.createElement("div");
+              const label = document.createElement("h3");
+              label.textContent = String(nextNumber++);
+              slide.append(label);
+              slick.addSlide(slide);
+              remove.disabled = false;
+            });
+
+            remove.addEventListener("click", () => {
+              // false selects the last slide. Actions return the instance.
+              slick.removeSlide(false);
+              if (slick.slideCount === 0) {
+                remove.disabled = true;
+                add.focus();
+              }
+            });
+          </script>
+        </article>
+
+        <article class="demo" id="demo-filtering">
+          <h2 id="filtering-title">Filtering</h2>
+          <div class="demo-slider filtering" role="group" aria-labelledby="filtering-title">
+            <div><h3>1</h3></div>
+            <div><h3>2</h3></div>
+            <div><h3>3</h3></div>
+            <div><h3>4</h3></div>
+            <div><h3>5</h3></div>
+            <div><h3>6</h3></div>
+            <div><h3>7</h3></div>
+            <div><h3>8</h3></div>
+            <div><h3>9</h3></div>
+            <div><h3>10</h3></div>
+            <div><h3>11</h3></div>
+            <div><h3>12</h3></div>
+          </div>
+          <div class="demo-controls">
+            <button type="button" id="filter-slides">Filter slides</button>
+          </div>
+          <script type="module" data-demo="filtering">
+            import Slick from "@smartimpact-it/modern-slick-carousel";
+
+            const [slick] = Slick.init(".filtering", { slidesToShow: 4, slidesToScroll: 4 });
+            const button = document.querySelector("#filter-slides");
+            let filtered = false;
+
+            button.addEventListener("click", () => {
+              if (filtered) {
+                slick.unfilterSlides();
+              } else {
+                slick.filterSlides((index) => index % 2 === 0);
+              }
+              filtered = !filtered;
+              button.textContent = filtered ? "Unfilter slides" : "Filter slides";
+            });
+          </script>
+        </article>
+
+        <article class="demo" id="demo-destroy">
+          <h2 id="destroy-title">Destroy</h2>
+          <div class="demo-slider destroy-slider" role="group" aria-labelledby="destroy-title">
+            <div><h3>1</h3></div>
+            <div><h3>2</h3></div>
+            <div><h3>3</h3></div>
+            <div><h3>4</h3></div>
+          </div>
+          <div class="demo-controls">
+            <button type="button" id="destroy-carousel">Destroy</button>
+            <button type="button" id="re-create" disabled>Re-create</button>
+          </div>
+          <p id="destroy-status" aria-live="polite">destroyed: false</p>
+          <script type="module" data-demo="destroy">
+            import Slick from "@smartimpact-it/modern-slick-carousel";
+
+            const root = document.querySelector(".destroy-slider");
+            const options = { dots: true };
+            let slick = Slick.init(root, options);
+
+            const destroy = document.querySelector("#destroy-carousel");
+            const recreate = document.querySelector("#re-create");
+            const status = document.querySelector("#destroy-status");
+
+            destroy.addEventListener("click", () => {
+              slick.destroy();
+              status.textContent = `destroyed: ${slick.destroyed}`;
+              destroy.disabled = true;
+              recreate.disabled = false;
+              recreate.focus();
+            });
+
+            recreate.addEventListener("click", () => {
+              // A destroyed instance is not reused: this creates a new one.
+              slick = Slick.init(root, options);
+              status.textContent = `destroyed: ${slick.destroyed}`;
+              recreate.disabled = true;
+              destroy.disabled = false;
+              destroy.focus();
+            });
+          </script>
+        </article>
+
+        <article class="demo" id="demo-slider-syncing">
+          <h2 id="slider-syncing-title">Slider Syncing</h2>
+          <div class="demo-slider slider-for" role="group" aria-label="Main slides">
+            <div><h3>1</h3></div>
+            <div><h3>2</h3></div>
+            <div><h3>3</h3></div>
+            <div><h3>4</h3></div>
+            <div><h3>5</h3></div>
+          </div>
+          <div class="demo-slider slider-nav centered-slides" role="group" aria-label="Thumbnail navigation">
+            <div><h3>1</h3></div>
+            <div><h3>2</h3></div>
+            <div><h3>3</h3></div>
+            <div><h3>4</h3></div>
+            <div><h3>5</h3></div>
+          </div>
+          <script type="module" data-demo="slider-syncing">
+            import Slick from "@smartimpact-it/modern-slick-carousel";
+
+            // asNavFor takes an element, a selector or a list. Either carousel can be
+            // created first: a later one starts at its partner's current slide.
+            Slick.init(".slider-for", {
+              slidesToShow: 1,
+              slidesToScroll: 1,
+              arrows: false,
+              fade: true,
+              asNavFor: ".slider-nav",
+            });
+            Slick.init(".slider-nav", {
+              slidesToShow: 3,
+              slidesToScroll: 1,
+              asNavFor: ".slider-for",
+              dots: true,
+              centerMode: true,
+              focusOnSelect: true,
+            });
+          </script>
+        </article>
+
+        <article class="demo" id="demo-right-to-left">
+          <h2 id="right-to-left-title">Right to Left</h2>
+          <div dir="rtl">
+            <div class="demo-slider right-to-left" role="group" aria-labelledby="right-to-left-title">
+              <div><h3>1</h3></div>
+              <div><h3>2</h3></div>
+              <div><h3>3</h3></div>
+              <div><h3>4</h3></div>
+              <div><h3>5</h3></div>
+              <div><h3>6</h3></div>
+            </div>
+          </div>
+          <p>Set <code>dir="rtl"</code> on the wrapper and <code>rtl: true</code> in the carousel options.</p>
+          <script type="module" data-demo="right-to-left">
+            import Slick from "@smartimpact-it/modern-slick-carousel";
+
+            Slick.init(".right-to-left", { rtl: true });
+          </script>
+        </article>
+
+        <p class="demos-end">and a whole lot more…</p>
+      </div>
+    </section>
+
+    <section class="band" id="getting-started" aria-labelledby="getting-started-title">
+      <div class="wrap">
+        <h2 class="section-title" id="getting-started-title">Getting Started</h2>
+
+        <h3>Install</h3>
+        <pre tabindex="0" aria-label="Install modern-slick-carousel"><code class="language-sh">npm install {{installSpec}}</code></pre>
+        <p>Pre-releases of the next major version are published under the <code>next</code> dist-tag.</p>
+
+        <h3>Write your slides</h3>
+        <p>Use a root element with one child per slide.</p>
+        <pre tabindex="0" aria-label="Carousel markup"><code class="language-html">&lt;div class="js-carousel"&gt;
+  &lt;div&gt;First slide&lt;/div&gt;
+  &lt;div&gt;Second slide&lt;/div&gt;
+  &lt;div&gt;Third slide&lt;/div&gt;
+  &lt;div&gt;Fourth slide&lt;/div&gt;
+&lt;/div&gt;</code></pre>
+
+        <h3>Create the carousel</h3>
+        <p>
+          Import <code>slick.css</code> for layout and, optionally, <code>slick-theme.css</code>
+          for the default arrows and dots.
+        </p>
+        <pre tabindex="0" aria-label="Create carousels with Slick.init"><code class="language-ts">import Slick from "@smartimpact-it/modern-slick-carousel";
+import "@smartimpact-it/modern-slick-carousel/slick.css";
+import "@smartimpact-it/modern-slick-carousel/slick-theme.css";
+
+Slick.init(".js-carousel", { slidesToShow: 3 });</code></pre>
+        <ul>
+          <li><code>Slick.init(element, options?)</code> returns one instance. A selector, array-like collection or iterable returns an array of instances, snapshotted before initialization. A selector with no matches returns <code>[]</code>. Roots that already have an instance of the same class are reused.</li>
+          <li><code>Slick.getOrCreateInstance(target, options?)</code> resolves one root and reuses its instance. Options apply only on creation.</li>
+          <li><code>Slick.getInstance(element | selector)</code> returns the live instance or <code>undefined</code>.</li>
+          <li><code>new Slick(root, options?)</code> is strict: it throws for a missing root or a root that is already initialized.</li>
+        </ul>
+
+        <h3>Listen from the start and tie the carousel to a lifecycle</h3>
+        <p>
+          Pass <code>on</code> to subscribe before setup runs, including the synchronous <code>init</code>.
+          Pass <code>signal</code> to destroy the carousel when an <code>AbortController</code> aborts.
+          Both are creation-only options.
+        </p>
+        <pre tabindex="0" aria-label="The on and signal options"><code class="language-ts">const controller = new AbortController();
+
+Slick.init(root, {
+  slidesToShow: 3,
+  on: {
+    init({ slick }) {
+      console.log(slick.slideCount);
+    },
+    afterChange({ currentSlide }) {
+      console.log(currentSlide);
+    },
+  },
+  signal: controller.signal,
+});
+
+// Later, for example when the component is removed:
+controller.abort();</code></pre>
+
+        <h3 id="entry-points-title">Entry points</h3>
+        <p>The package publishes ES2022 modules with TypeScript declarations.</p>
+        <table class="reference" role="table" aria-labelledby="entry-points-title">
+          <thead role="rowgroup">
+            <tr role="row">
+              <th scope="col" role="columnheader">Export</th>
+              <th scope="col" role="columnheader">Purpose</th>
+            </tr>
+          </thead>
+          <tbody role="rowgroup">
+            <tr role="row">
+              <th scope="row" role="rowheader"><code>.</code></th>
+              <td role="cell" data-label="Purpose">The native carousel, including image lazy-loading.</td>
+            </tr>
+            <tr role="row">
+              <th scope="row" role="rowheader"><code>./jquery</code></th>
+              <td role="cell" data-label="Purpose">Optional transitional <code>$.fn.slick</code> bridge. Register it with <code>registerJQueryPlugin($)</code>.</td>
+            </tr>
+            <tr role="row">
+              <th scope="row" role="rowheader"><code>./slick.css</code>, <code>./slick-theme.css</code></th>
+              <td role="cell" data-label="Purpose">Layout and default theme. Also exported at <code>./slick/slick.css</code> and <code>./slick/slick-theme.css</code>.</td>
+            </tr>
+          </tbody>
+        </table>
+
+        <h3>Lifecycle</h3>
+        <ul>
+          <li>Create the carousel when its root is connected. By default Slick observes the root’s width and lays out when a hidden carousel becomes visible.</li>
+          <li>With <code>observeResize: false</code>, or without <code>ResizeObserver</code>, call <code>setPosition()</code> after showing a hidden carousel or resizing its container.</li>
+          <li>Call <code>destroy()</code> (or abort its <code>signal</code>) before removing or replacing the root.</li>
+          <li>A responsive <code>"unslick"</code> setting destroys the instance. Create a new one when the root should become a carousel again. A destroyed instance is not reused.</li>
+        </ul>
+      </div>
+    </section>
+
+    <section class="band band-blue" id="settings" aria-labelledby="settings-title">
+      <div class="wrap">
+        <h2 class="section-title" id="settings-title">Settings</h2>
+        <p>
+          The base options combine <code>Slick.defaults</code>, the creation options, the root’s optional
+          <code>data-slick</code> JSON object and later <code>setOption()</code> calls, in that order. Each
+          merge is shallow and ignores <code>undefined</code>. The active breakpoint overrides the base, and
+          <code>getOption()</code> returns the effective value.
+        </p>
+        <p>
+          <code>setOption(key, value)</code> and <code>setOption(partial)</code> apply immediately. Options
+          marked <strong>live</strong> update the current build. Any other option rebuilds the carousel, at
+          most once per call. There is no refresh flag.
+        </p>
+        <p>
+          With <code>mobileFirst: false</code>, Slick uses the smallest breakpoint strictly above the width.
+          With <code>mobileFirst: true</code>, it uses the largest breakpoint strictly below the width.
+          <code>SlickTarget</code> is <code>string | Element | ArrayLike&lt;Element&gt; | null | undefined</code>.
+          Markup strings must be trusted HTML.
+        </p>
+
+        <table class="reference options" role="table" aria-labelledby="settings-title">
+          <thead role="rowgroup">
+            <tr role="row">
+              <th scope="col" role="columnheader">Setting</th>
+              <th scope="col" role="columnheader">Type</th>
+              <th scope="col" role="columnheader">Default</th>
+              <th scope="col" role="columnheader">Description</th>
+            </tr>
+          </thead>
+          <tbody role="rowgroup">
+            <tr id="option-accessibility" data-option="accessibility" role="row">
+              <th scope="row" role="rowheader"><code>accessibility</code></th>
+              <td role="cell" data-label="Type"><code>boolean</code></td>
+              <td role="cell" data-label="Default"><code>true</code></td>
+              <td role="cell" data-label="Description">Enable arrow-key navigation and keep slide and control ARIA attributes and tab stops current.</td>
+            </tr>
+            <tr id="option-adaptiveHeight" data-option="adaptiveHeight" role="row">
+              <th scope="row" role="rowheader"><code>adaptiveHeight</code></th>
+              <td role="cell" data-label="Type"><code>boolean</code></td>
+              <td role="cell" data-label="Default"><code>false</code></td>
+              <td role="cell" data-label="Description">Match the list height to the current slide when the horizontal layout shows one slide.</td>
+            </tr>
+            <tr id="option-appendArrows" data-option="appendArrows" role="row">
+              <th scope="row" role="rowheader"><code>appendArrows</code></th>
+              <td role="cell" data-label="Type"><code>SlickTarget</code></td>
+              <td role="cell" data-label="Default"><code>undefined</code></td>
+              <td role="cell" data-label="Description">Container for generated arrows. Defaults to the carousel root.</td>
+            </tr>
+            <tr id="option-appendDots" data-option="appendDots" role="row">
+              <th scope="row" role="rowheader"><code>appendDots</code></th>
+              <td role="cell" data-label="Type"><code>SlickTarget</code></td>
+              <td role="cell" data-label="Default"><code>undefined</code></td>
+              <td role="cell" data-label="Description">Container for the dot list. Defaults to the carousel root.</td>
+            </tr>
+            <tr id="option-arrows" data-option="arrows" role="row">
+              <th scope="row" role="rowheader"><code>arrows</code></th>
+              <td role="cell" data-label="Type"><code>boolean</code></td>
+              <td role="cell" data-label="Default"><code>true</code></td>
+              <td role="cell" data-label="Description">Show previous and next controls when there are more slides than fit.</td>
+            </tr>
+            <tr id="option-asNavFor" data-option="asNavFor" role="row">
+              <th scope="row" role="rowheader"><code>asNavFor</code></th>
+              <td role="cell" data-label="Type"><code>SlickTarget</code></td>
+              <td role="cell" data-label="Default"><code>null</code></td>
+              <td role="cell" data-label="Description">Link navigation to another carousel or a set of carousels. A carousel created later starts at its live partner’s current slide unless it sets <code>initialSlide</code>. Targets are also resolved at navigation, so creation order does not matter.</td>
+            </tr>
+            <tr id="option-prevArrow" data-option="prevArrow" role="row">
+              <th scope="row" role="rowheader"><code>prevArrow</code></th>
+              <td role="cell" data-label="Type"><code>string | Element</code></td>
+              <td role="cell" data-label="Default"><code>'&lt;button class="slick-prev" aria-label="Previous" type="button"&gt;Previous&lt;/button&gt;'</code></td>
+              <td role="cell" data-label="Description">Previous control as an element, CSS selector or trusted HTML.</td>
+            </tr>
+            <tr id="option-nextArrow" data-option="nextArrow" role="row">
+              <th scope="row" role="rowheader"><code>nextArrow</code></th>
+              <td role="cell" data-label="Type"><code>string | Element</code></td>
+              <td role="cell" data-label="Default"><code>'&lt;button class="slick-next" aria-label="Next" type="button"&gt;Next&lt;/button&gt;'</code></td>
+              <td role="cell" data-label="Description">Next control as an element, CSS selector or trusted HTML.</td>
+            </tr>
+            <tr id="option-autoplay" data-option="autoplay" role="row">
+              <th scope="row" role="rowheader"><code>autoplay</code></th>
+              <td role="cell" data-label="Type"><code>boolean</code></td>
+              <td role="cell" data-label="Default"><code>false</code></td>
+              <td role="cell" data-label="Description"><strong>Live.</strong> Enable automatic navigation.</td>
+            </tr>
+            <tr id="option-autoplaySpeed" data-option="autoplaySpeed" role="row">
+              <th scope="row" role="rowheader"><code>autoplaySpeed</code></th>
+              <td role="cell" data-label="Type"><code>number</code></td>
+              <td role="cell" data-label="Default"><code>3000</code></td>
+              <td role="cell" data-label="Description"><strong>Live.</strong> Autoplay interval in milliseconds.</td>
+            </tr>
+            <tr id="option-centerMode" data-option="centerMode" role="row">
+              <th scope="row" role="rowheader"><code>centerMode</code></th>
+              <td role="cell" data-label="Type"><code>boolean</code></td>
+              <td role="cell" data-label="Default"><code>false</code></td>
+              <td role="cell" data-label="Description">Center the current slide. The effective <code>slidesToScroll</code> becomes <code>1</code>.</td>
+            </tr>
+            <tr id="option-centerPadding" data-option="centerPadding" role="row">
+              <th scope="row" role="rowheader"><code>centerPadding</code></th>
+              <td role="cell" data-label="Type"><code>string</code></td>
+              <td role="cell" data-label="Default"><code>"50px"</code></td>
+              <td role="cell" data-label="Description">CSS padding at each edge of the list in center mode.</td>
+            </tr>
+            <tr id="option-cssEase" data-option="cssEase" role="row">
+              <th scope="row" role="rowheader"><code>cssEase</code></th>
+              <td role="cell" data-label="Type"><code>string</code></td>
+              <td role="cell" data-label="Default"><code>"ease"</code></td>
+              <td role="cell" data-label="Description"><strong>Live.</strong> Easing for CSS transitions.</td>
+            </tr>
+            <tr id="option-customPaging" data-option="customPaging" role="row">
+              <th scope="row" role="rowheader"><code>customPaging</code></th>
+              <td role="cell" data-label="Type"><code>(slick: Slick, i: number) =&gt; SlickDomContent</code></td>
+              <td role="cell" data-label="Default">A <code>&lt;button type="button"&gt;</code> with text <code>i + 1</code>.</td>
+              <td role="cell" data-label="Description">Return the content for a dot. Prefer a new native button element.</td>
+            </tr>
+            <tr id="option-dots" data-option="dots" role="row">
+              <th scope="row" role="rowheader"><code>dots</code></th>
+              <td role="cell" data-label="Type"><code>boolean</code></td>
+              <td role="cell" data-label="Default"><code>false</code></td>
+              <td role="cell" data-label="Description">Show pagination dots when there are more slides than fit.</td>
+            </tr>
+            <tr id="option-dotsClass" data-option="dotsClass" role="row">
+              <th scope="row" role="rowheader"><code>dotsClass</code></th>
+              <td role="cell" data-label="Type"><code>string</code></td>
+              <td role="cell" data-label="Default"><code>"slick-dots"</code></td>
+              <td role="cell" data-label="Description">Class name on the generated dot list.</td>
+            </tr>
+            <tr id="option-draggable" data-option="draggable" role="row">
+              <th scope="row" role="rowheader"><code>draggable</code></th>
+              <td role="cell" data-label="Type"><code>boolean</code></td>
+              <td role="cell" data-label="Default"><code>true</code></td>
+              <td role="cell" data-label="Description"><strong>Live.</strong> Enable mouse dragging (also requires <code>swipe</code>).</td>
+            </tr>
+            <tr id="option-easing" data-option="easing" role="row">
+              <th scope="row" role="rowheader"><code>easing</code></th>
+              <td role="cell" data-label="Type"><code>string</code></td>
+              <td role="cell" data-label="Default"><code>"linear"</code></td>
+              <td role="cell" data-label="Description"><strong>Live.</strong> JavaScript easing: <code>"linear"</code> or <code>"swing"</code>. Other names fall back to linear.</td>
+            </tr>
+            <tr id="option-edgeFriction" data-option="edgeFriction" role="row">
+              <th scope="row" role="rowheader"><code>edgeFriction</code></th>
+              <td role="cell" data-label="Type"><code>number</code></td>
+              <td role="cell" data-label="Default"><code>0.35</code></td>
+              <td role="cell" data-label="Description"><strong>Live.</strong> Resistance when dragging past a non-looping edge.</td>
+            </tr>
+            <tr id="option-fade" data-option="fade" role="row">
+              <th scope="row" role="rowheader"><code>fade</code></th>
+              <td role="cell" data-label="Type"><code>boolean</code></td>
+              <td role="cell" data-label="Default"><code>false</code></td>
+              <td role="cell" data-label="Description">Fade between slides using opacity.</td>
+            </tr>
+            <tr id="option-focusOnSelect" data-option="focusOnSelect" role="row">
+              <th scope="row" role="rowheader"><code>focusOnSelect</code></th>
+              <td role="cell" data-label="Type"><code>boolean</code></td>
+              <td role="cell" data-label="Default"><code>false</code></td>
+              <td role="cell" data-label="Description"><strong>Live.</strong> Navigate to a slide when it is clicked.</td>
+            </tr>
+            <tr id="option-focusOnChange" data-option="focusOnChange" role="row">
+              <th scope="row" role="rowheader"><code>focusOnChange</code></th>
+              <td role="cell" data-label="Type"><code>boolean</code></td>
+              <td role="cell" data-label="Default"><code>false</code></td>
+              <td role="cell" data-label="Description"><strong>Live.</strong> Focus the current slide after navigation, without scrolling. Autoplay moves focus only when it is already inside the carousel.</td>
+            </tr>
+            <tr id="option-infinite" data-option="infinite" role="row">
+              <th scope="row" role="rowheader"><code>infinite</code></th>
+              <td role="cell" data-label="Type"><code>boolean</code></td>
+              <td role="cell" data-label="Default"><code>true</code></td>
+              <td role="cell" data-label="Description">Loop through the slides, creating clones when the layout needs them.</td>
+            </tr>
+            <tr id="option-initialSlide" data-option="initialSlide" role="row">
+              <th scope="row" role="rowheader"><code>initialSlide</code></th>
+              <td role="cell" data-label="Type"><code>number</code></td>
+              <td role="cell" data-label="Default"><code>0</code></td>
+              <td role="cell" data-label="Description">Zero-based starting slide. An explicit value overrides <code>asNavFor</code> alignment.</td>
+            </tr>
+            <tr id="option-lazyLoad" data-option="lazyLoad" role="row">
+              <th scope="row" role="rowheader"><code>lazyLoad</code></th>
+              <td role="cell" data-label="Type"><code>"ondemand" | "progressive" | "anticipated"</code></td>
+              <td role="cell" data-label="Default"><code>"ondemand"</code></td>
+              <td role="cell" data-label="Description">How <code>img[data-lazy]</code> sources (with optional <code>data-srcset</code> and <code>data-sizes</code>) load: around the current slide, with an extended range, or one after another.</td>
+            </tr>
+            <tr id="option-mobileFirst" data-option="mobileFirst" role="row">
+              <th scope="row" role="rowheader"><code>mobileFirst</code></th>
+              <td role="cell" data-label="Type"><code>boolean</code></td>
+              <td role="cell" data-label="Default"><code>false</code></td>
+              <td role="cell" data-label="Description">Match widths strictly above a breakpoint instead of strictly below it.</td>
+            </tr>
+            <tr id="option-observeResize" data-option="observeResize" role="row">
+              <th scope="row" role="rowheader"><code>observeResize</code></th>
+              <td role="cell" data-label="Type"><code>boolean</code></td>
+              <td role="cell" data-label="Default"><code>true</code></td>
+              <td role="cell" data-label="Description">Observe the root’s content width, including when a hidden root becomes visible. Container-only changes also apply <code>"slider"</code> and <code>"min"</code> breakpoints. Set <code>false</code> for window-only handling.</td>
+            </tr>
+            <tr id="option-pauseOnHover" data-option="pauseOnHover" role="row">
+              <th scope="row" role="rowheader"><code>pauseOnHover</code></th>
+              <td role="cell" data-label="Type"><code>boolean</code></td>
+              <td role="cell" data-label="Default"><code>true</code></td>
+              <td role="cell" data-label="Description"><strong>Live.</strong> Pause autoplay while the pointer is over the slide list.</td>
+            </tr>
+            <tr id="option-pauseOnFocus" data-option="pauseOnFocus" role="row">
+              <th scope="row" role="rowheader"><code>pauseOnFocus</code></th>
+              <td role="cell" data-label="Type"><code>boolean</code></td>
+              <td role="cell" data-label="Default"><code>true</code></td>
+              <td role="cell" data-label="Description"><strong>Live.</strong> Pause autoplay while focus is inside the carousel.</td>
+            </tr>
+            <tr id="option-pauseOnDotsHover" data-option="pauseOnDotsHover" role="row">
+              <th scope="row" role="rowheader"><code>pauseOnDotsHover</code></th>
+              <td role="cell" data-label="Type"><code>boolean</code></td>
+              <td role="cell" data-label="Default"><code>false</code></td>
+              <td role="cell" data-label="Description"><strong>Live.</strong> Pause autoplay while the pointer is over the pagination.</td>
+            </tr>
+            <tr id="option-pauseOnOutOfView" data-option="pauseOnOutOfView" role="row">
+              <th scope="row" role="rowheader"><code>pauseOnOutOfView</code></th>
+              <td role="cell" data-label="Type"><code>boolean | number</code></td>
+              <td role="cell" data-label="Default"><code>false</code></td>
+              <td role="cell" data-label="Description">Block autoplay while the root is offscreen or the page is hidden. A number is the minimum visible fraction, clamped to <code>0</code>–<code>1</code>; <code>true</code> and <code>0</code> allow any intersection. Manual, hover, focus and swipe pauses are kept when the carousel returns to view.</td>
+            </tr>
+            <tr id="option-respectReducedMotion" data-option="respectReducedMotion" role="row">
+              <th scope="row" role="rowheader"><code>respectReducedMotion</code></th>
+              <td role="cell" data-label="Type"><code>boolean</code></td>
+              <td role="cell" data-label="Default"><code>true</code></td>
+              <td role="cell" data-label="Description"><strong>Live.</strong> Finish slide, fade and adaptive-height animations immediately when the system requests reduced motion. Autoplay keeps its interval.</td>
+            </tr>
+            <tr id="option-respondTo" data-option="respondTo" role="row">
+              <th scope="row" role="rowheader"><code>respondTo</code></th>
+              <td role="cell" data-label="Type"><code>"window" | "slider" | "min"</code></td>
+              <td role="cell" data-label="Default"><code>"window"</code></td>
+              <td role="cell" data-label="Description">Compare breakpoints with the viewport width, the slider’s content width, or the smaller of the two.</td>
+            </tr>
+            <tr id="option-responsive" data-option="responsive" role="row">
+              <th scope="row" role="rowheader"><code>responsive</code></th>
+              <td role="cell" data-label="Type"><code>SlickResponsiveBlock[] | null</code></td>
+              <td role="cell" data-label="Default"><code>null</code></td>
+              <td role="cell" data-label="Description">Breakpoint blocks <code>{ breakpoint: number, settings: Partial&lt;SlickOptions&gt; | "unslick" }</code>. A matching <code>"unslick"</code> block destroys the instance. Setting <code>responsive</code> replaces the whole list.</td>
+            </tr>
+            <tr id="option-rows" data-option="rows" role="row">
+              <th scope="row" role="rowheader"><code>rows</code></th>
+              <td role="cell" data-label="Type"><code>number</code></td>
+              <td role="cell" data-label="Default"><code>1</code></td>
+              <td role="cell" data-label="Description">Rows per grid slide. As in Slick 1.8.1, any value above <code>0</code> (including the default <code>1</code>) wraps your elements in generated grid slides. Use <code>0</code> to keep your own elements as the slides.</td>
+            </tr>
+            <tr id="option-rtl" data-option="rtl" role="row">
+              <th scope="row" role="rowheader"><code>rtl</code></th>
+              <td role="cell" data-label="Type"><code>boolean</code></td>
+              <td role="cell" data-label="Default"><code>false</code></td>
+              <td role="cell" data-label="Description">Right-to-left layout and navigation.</td>
+            </tr>
+            <tr id="option-slide" data-option="slide" role="row">
+              <th scope="row" role="rowheader"><code>slide</code></th>
+              <td role="cell" data-label="Type"><code>string</code></td>
+              <td role="cell" data-label="Default"><code>""</code></td>
+              <td role="cell" data-label="Description">Selector restricting which direct children become slides.</td>
+            </tr>
+            <tr id="option-slidesPerRow" data-option="slidesPerRow" role="row">
+              <th scope="row" role="rowheader"><code>slidesPerRow</code></th>
+              <td role="cell" data-label="Type"><code>number</code></td>
+              <td role="cell" data-label="Default"><code>1</code></td>
+              <td role="cell" data-label="Description">Elements per row in grid mode.</td>
+            </tr>
+            <tr id="option-slidesToShow" data-option="slidesToShow" role="row">
+              <th scope="row" role="rowheader"><code>slidesToShow</code></th>
+              <td role="cell" data-label="Type"><code>number</code></td>
+              <td role="cell" data-label="Default"><code>1</code></td>
+              <td role="cell" data-label="Description">Number of slides visible at once.</td>
+            </tr>
+            <tr id="option-slidesToScroll" data-option="slidesToScroll" role="row">
+              <th scope="row" role="rowheader"><code>slidesToScroll</code></th>
+              <td role="cell" data-label="Type"><code>number</code></td>
+              <td role="cell" data-label="Default"><code>1</code></td>
+              <td role="cell" data-label="Description">Slides advanced per navigation step. Center mode and swipe-to-slide make the effective value <code>1</code>.</td>
+            </tr>
+            <tr id="option-speed" data-option="speed" role="row">
+              <th scope="row" role="rowheader"><code>speed</code></th>
+              <td role="cell" data-label="Type"><code>number</code></td>
+              <td role="cell" data-label="Default"><code>500</code></td>
+              <td role="cell" data-label="Description"><strong>Live.</strong> Slide and fade animation duration in milliseconds.</td>
+            </tr>
+            <tr id="option-swipe" data-option="swipe" role="row">
+              <th scope="row" role="rowheader"><code>swipe</code></th>
+              <td role="cell" data-label="Type"><code>boolean</code></td>
+              <td role="cell" data-label="Default"><code>true</code></td>
+              <td role="cell" data-label="Description"><strong>Live.</strong> Enable mouse, touch and pen swipe gestures (Pointer Events).</td>
+            </tr>
+            <tr id="option-swipeToSlide" data-option="swipeToSlide" role="row">
+              <th scope="row" role="rowheader"><code>swipeToSlide</code></th>
+              <td role="cell" data-label="Type"><code>boolean</code></td>
+              <td role="cell" data-label="Default"><code>false</code></td>
+              <td role="cell" data-label="Description">Use the swipe distance to choose the destination slide.</td>
+            </tr>
+            <tr id="option-touchMove" data-option="touchMove" role="row">
+              <th scope="row" role="rowheader"><code>touchMove</code></th>
+              <td role="cell" data-label="Type"><code>boolean</code></td>
+              <td role="cell" data-label="Default"><code>true</code></td>
+              <td role="cell" data-label="Description"><strong>Live.</strong> Enable touch and pen gestures and move the track during a drag.</td>
+            </tr>
+            <tr id="option-touchThreshold" data-option="touchThreshold" role="row">
+              <th scope="row" role="rowheader"><code>touchThreshold</code></th>
+              <td role="cell" data-label="Type"><code>number</code></td>
+              <td role="cell" data-label="Default"><code>5</code></td>
+              <td role="cell" data-label="Description"><strong>Live.</strong> Swipe threshold divisor: the minimum swipe is the list size divided by this value.</td>
+            </tr>
+            <tr id="option-useCSS" data-option="useCSS" role="row">
+              <th scope="row" role="rowheader"><code>useCSS</code></th>
+              <td role="cell" data-label="Type"><code>boolean</code></td>
+              <td role="cell" data-label="Default"><code>true</code></td>
+              <td role="cell" data-label="Description">Use CSS transitions for movement and fades. <code>false</code> animates with <code>requestAnimationFrame</code>.</td>
+            </tr>
+            <tr id="option-useTransform" data-option="useTransform" role="row">
+              <th scope="row" role="rowheader"><code>useTransform</code></th>
+              <td role="cell" data-label="Type"><code>boolean</code></td>
+              <td role="cell" data-label="Default"><code>true</code></td>
+              <td role="cell" data-label="Description">Move the track with transforms. <code>false</code> animates <code>left</code> or <code>top</code>.</td>
+            </tr>
+            <tr id="option-variableWidth" data-option="variableWidth" role="row">
+              <th scope="row" role="rowheader"><code>variableWidth</code></th>
+              <td role="cell" data-label="Type"><code>boolean</code></td>
+              <td role="cell" data-label="Default"><code>false</code></td>
+              <td role="cell" data-label="Description">Use each slide’s own width. Combine with <code>rows: 0</code> so the widths stay on your elements.</td>
+            </tr>
+            <tr id="option-vertical" data-option="vertical" role="row">
+              <th scope="row" role="rowheader"><code>vertical</code></th>
+              <td role="cell" data-label="Type"><code>boolean</code></td>
+              <td role="cell" data-label="Default"><code>false</code></td>
+              <td role="cell" data-label="Description">Stack slides vertically.</td>
+            </tr>
+            <tr id="option-verticalSwiping" data-option="verticalSwiping" role="row">
+              <th scope="row" role="rowheader"><code>verticalSwiping</code></th>
+              <td role="cell" data-label="Type"><code>boolean</code></td>
+              <td role="cell" data-label="Default"><code>false</code></td>
+              <td role="cell" data-label="Description">Use up and down swipe gestures.</td>
+            </tr>
+            <tr id="option-waitForAnimate" data-option="waitForAnimate" role="row">
+              <th scope="row" role="rowheader"><code>waitForAnimate</code></th>
+              <td role="cell" data-label="Type"><code>boolean</code></td>
+              <td role="cell" data-label="Default"><code>true</code></td>
+              <td role="cell" data-label="Description"><strong>Live.</strong> Ignore navigation while a transition is running.</td>
+            </tr>
+            <tr id="option-zIndex" data-option="zIndex" role="row">
+              <th scope="row" role="rowheader"><code>zIndex</code></th>
+              <td role="cell" data-label="Type"><code>number</code></td>
+              <td role="cell" data-label="Default"><code>1000</code></td>
+              <td role="cell" data-label="Description"><strong>Live.</strong> Stacking value for fade slides. Fade mode uses at least <code>3</code>.</td>
+            </tr>
+            <tr id="option-onClone" data-option="onClone" role="row">
+              <th scope="row" role="rowheader"><code>onClone</code></th>
+              <td role="cell" data-label="Type"><code>(clone, original, slick) =&gt; void | (() =&gt; void)</code></td>
+              <td role="cell" data-label="Default"><code>undefined</code></td>
+              <td role="cell" data-label="Description">Initialize each loop clone. Return a cleanup function to run before Slick removes it.</td>
+            </tr>
+            <tr id="option-on" data-option="on" role="row">
+              <th scope="row" role="rowheader"><code>on</code></th>
+              <td role="cell" data-label="Type"><code>{ [name]?: (this: Slick, detail) =&gt; unknown }</code></td>
+              <td role="cell" data-label="Default"><code>undefined</code></td>
+              <td role="cell" data-label="Description">Creation only. Subscribe by short event name before setup runs, including <code>init</code> and the first <code>setPosition</code>.</td>
+            </tr>
+            <tr id="option-signal" data-option="signal" role="row">
+              <th scope="row" role="rowheader"><code>signal</code></th>
+              <td role="cell" data-label="Type"><code>AbortSignal</code></td>
+              <td role="cell" data-label="Default"><code>undefined</code></td>
+              <td role="cell" data-label="Description">Creation only. Aborting destroys the carousel. An already aborted signal returns a destroyed instance without touching the DOM.</td>
+            </tr>
+          </tbody>
+        </table>
+        <p>
+          <code>on</code> and <code>signal</code> are ignored in <code>data-slick</code> and responsive
+          settings, <code>getOption()</code> returns <code>undefined</code> for them, and passing either to
+          <code>setOption()</code> throws a <code>TypeError</code>.
+        </p>
+      </div>
+    </section>
+
+    <section class="band" id="events" aria-labelledby="events-title">
+      <div class="wrap">
+        <h2 class="section-title" id="events-title">Events</h2>
+        <p>
+          Slick dispatches bubbling, non-cancelable <code>slick:&lt;name&gt;</code> events on the root.
+          Each event’s <code>detail</code> is an object with named fields. <code>SlickEventMap</code> maps
+          short names to details, and <code>SlickEvent&lt;"afterChange"&gt;</code> types a full DOM event.
+          TypeScript infers the event from its prefixed name on HTML elements, <code>document</code> and
+          <code>window</code>.
+        </p>
+
+        <pre tabindex="0" aria-label="Typed DOM listeners"><code class="language-ts">root.addEventListener("slick:afterChange", (event) =&gt; {
+  if (event.target !== root) return; // ignore nested carousels
+  console.log(event.detail.currentSlide);
+});
+
+// Delegate across every carousel, including ones created later:
+document.addEventListener("slick:init", (event) =&gt; {
+  console.log(event.detail.slick.element);
+});</code></pre>
+        <p>Register DOM listeners before construction to catch the synchronous <code>init</code>. Try the arrows or dots in <a href="#demo-single-item">Single Item</a> to see its live event log.</p>
+
+        <h3>Instance subscriptions</h3>
+        <p>
+          <code>slick.on(name, handler, { once, signal })</code> takes one short event name and returns an
+          unsubscribe function. The handler receives the <code>detail</code> object and runs with
+          <code>this</code> set to the instance. It receives only that carousel’s events, survives
+          refreshes and is removed after <code>destroy</code> is delivered. <code>off(name, handler)</code>
+          removes one subscription, <code>off(name)</code> all handlers for a name and <code>off()</code>
+          every subscription.
+        </p>
+        <pre tabindex="0" aria-label="Instance subscriptions"><code class="language-ts">const unsubscribe = slick.on("beforeChange", ({ currentSlide, nextSlide }) =&gt; {
+  console.log(currentSlide, "→", nextSlide);
+});
+
+slick.on("afterChange", () =&gt; console.log("first change"), { once: true });
+
+unsubscribe();</code></pre>
+
+        <table class="reference events" role="table" aria-labelledby="events-title">
+          <thead role="rowgroup">
+            <tr role="row">
+              <th scope="col" role="columnheader">Event</th>
+              <th scope="col" role="columnheader">Detail</th>
+              <th scope="col" role="columnheader">When it fires</th>
+            </tr>
+          </thead>
+          <tbody role="rowgroup">
+            <tr data-event="init" role="row">
+              <th scope="row" role="rowheader"><code>slick:init</code></th>
+              <td role="cell" data-label="Detail"><code>{ slick }</code></td>
+              <td role="cell" data-label="When it fires">Synchronously during creation, once the carousel is built. Not fired when the first responsive match is <code>"unslick"</code>.</td>
+            </tr>
+            <tr data-event="reInit" role="row">
+              <th scope="row" role="rowheader"><code>slick:reInit</code></th>
+              <td role="cell" data-label="Detail"><code>{ slick }</code></td>
+              <td role="cell" data-label="When it fires">After a rebuild, for example after adding, removing or filtering slides.</td>
+            </tr>
+            <tr data-event="destroy" role="row">
+              <th scope="row" role="rowheader"><code>slick:destroy</code></th>
+              <td role="cell" data-label="Detail"><code>{ slick }</code></td>
+              <td role="cell" data-label="When it fires">When the carousel is torn down. Instance subscriptions are removed after it.</td>
+            </tr>
+            <tr data-event="unslick" role="row">
+              <th scope="row" role="rowheader"><code>slick:unslick</code></th>
+              <td role="cell" data-label="Detail"><code>{ slick, breakpoint }</code></td>
+              <td role="cell" data-label="When it fires">Before a responsive <code>"unslick"</code> (or the jQuery <code>unslick</code> command, with <code>breakpoint: null</code>) destroys the carousel.</td>
+            </tr>
+            <tr data-event="breakpoint" role="row">
+              <th scope="row" role="rowheader"><code>slick:breakpoint</code></th>
+              <td role="cell" data-label="Detail"><code>{ slick, breakpoint }</code></td>
+              <td role="cell" data-label="When it fires">When the active breakpoint changes after setup. <code>null</code> means the base settings apply.</td>
+            </tr>
+            <tr data-event="setPosition" role="row">
+              <th scope="row" role="rowheader"><code>slick:setPosition</code></th>
+              <td role="cell" data-label="Detail"><code>{ slick }</code></td>
+              <td role="cell" data-label="When it fires">After every layout pass.</td>
+            </tr>
+            <tr data-event="beforeChange" role="row">
+              <th scope="row" role="rowheader"><code>slick:beforeChange</code></th>
+              <td role="cell" data-label="Detail"><code>{ slick, currentSlide, nextSlide }</code></td>
+              <td role="cell" data-label="When it fires">Before navigation updates the current slide.</td>
+            </tr>
+            <tr data-event="afterChange" role="row">
+              <th scope="row" role="rowheader"><code>slick:afterChange</code></th>
+              <td role="cell" data-label="Detail"><code>{ slick, currentSlide }</code></td>
+              <td role="cell" data-label="When it fires">When navigation finishes, in navigation order.</td>
+            </tr>
+            <tr data-event="swipe" role="row">
+              <th scope="row" role="rowheader"><code>slick:swipe</code></th>
+              <td role="cell" data-label="Detail"><code>{ slick, direction }</code></td>
+              <td role="cell" data-label="When it fires">After a swipe that navigates. <code>direction</code> is <code>"left"</code>, <code>"right"</code>, <code>"up"</code> or <code>"down"</code>.</td>
+            </tr>
+            <tr data-event="edge" role="row">
+              <th scope="row" role="rowheader"><code>slick:edge</code></th>
+              <td role="cell" data-label="Detail"><code>{ slick, direction }</code></td>
+              <td role="cell" data-label="When it fires">When a swipe reaches an edge of a non-looping carousel.</td>
+            </tr>
+            <tr data-event="lazyLoaded" role="row">
+              <th scope="row" role="rowheader"><code>slick:lazyLoaded</code></th>
+              <td role="cell" data-label="Detail"><code>{ slick, image, source }</code></td>
+              <td role="cell" data-label="When it fires">A <code>data-lazy</code> image loaded. <code>image</code> is the <code>HTMLImageElement</code>.</td>
+            </tr>
+            <tr data-event="lazyLoadError" role="row">
+              <th scope="row" role="rowheader"><code>slick:lazyLoadError</code></th>
+              <td role="cell" data-label="Detail"><code>{ slick, image, source }</code></td>
+              <td role="cell" data-label="When it fires">A <code>data-lazy</code> image failed to load.</td>
+            </tr>
+            <tr data-event="allImagesLoaded" role="row">
+              <th scope="row" role="rowheader"><code>slick:allImagesLoaded</code></th>
+              <td role="cell" data-label="Detail"><code>{ slick }</code></td>
+              <td role="cell" data-label="When it fires">The progressive loader has no images left.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="band band-blue" id="methods" aria-labelledby="methods-title">
+      <div class="wrap">
+        <h2 class="section-title" id="methods-title">Methods</h2>
+
+        <h3 id="statics-title">Creating and finding</h3>
+        <table class="reference methods" role="table" aria-labelledby="statics-title">
+          <thead role="rowgroup">
+            <tr role="row">
+              <th scope="col" role="columnheader">Static method</th>
+              <th scope="col" role="columnheader">Returns</th>
+              <th scope="col" role="columnheader">Description</th>
+            </tr>
+          </thead>
+          <tbody role="rowgroup">
+            <tr data-method="init" role="row">
+              <th scope="row" role="rowheader"><code>Slick.init(target, options?)</code></th>
+              <td role="cell" data-label="Returns"><code>Slick</code> or <code>Slick[]</code></td>
+              <td role="cell" data-label="Description">An element returns one instance. A selector, collection or iterable returns an array. Existing instances of the same class are reused.</td>
+            </tr>
+            <tr data-method="getOrCreateInstance" role="row">
+              <th scope="row" role="rowheader"><code>Slick.getOrCreateInstance(target, options?)</code></th>
+              <td role="cell" data-label="Returns"><code>Slick</code></td>
+              <td role="cell" data-label="Description">Reuse or create the instance on one root (first selector match). Throws for a missing root or an instance of a different Slick class.</td>
+            </tr>
+            <tr data-method="getInstance" role="row">
+              <th scope="row" role="rowheader"><code>Slick.getInstance(target)</code></th>
+              <td role="cell" data-label="Returns"><code>Slick | undefined</code></td>
+              <td role="cell" data-label="Description">Look up the live instance on an element or the first selector match.</td>
+            </tr>
+          </tbody>
+        </table>
+
+        <h3 id="instance-methods-title">Instance methods</h3>
+        <p>
+          Every action from <code>next()</code> to <code>refresh()</code> returns the instance, so calls can be
+          chained. Calls on a destroyed instance and invalid input, such as an out-of-range removal index,
+          do nothing.
+        </p>
+        <table class="reference methods" role="table" aria-labelledby="instance-methods-title">
+          <thead role="rowgroup">
+            <tr role="row">
+              <th scope="col" role="columnheader">Method</th>
+              <th scope="col" role="columnheader">Description</th>
+            </tr>
+          </thead>
+          <tbody role="rowgroup">
+            <tr data-method="next" role="row">
+              <th scope="row" role="rowheader"><code>next()</code>, <code>prev()</code></th>
+              <td role="cell" data-label="Description">Move one navigation step forward or backward.</td>
+            </tr>
+            <tr data-method="goTo" role="row">
+              <th scope="row" role="rowheader"><code>goTo(target, dontAnimate?)</code></th>
+              <td role="cell" data-label="Description">Go to a numeric index, following the navigation steps, or to the slide containing an element (a loop clone maps to its original; elements from other carousels are ignored). Pass <code>true</code> to skip the animation.</td>
+            </tr>
+            <tr data-method="play" role="row">
+              <th scope="row" role="rowheader"><code>play()</code>, <code>pause()</code></th>
+              <td role="cell" data-label="Description"><code>pause()</code> stops autoplay until <code>play()</code>. <code>play()</code> clears the pause and enables <code>autoplay</code>, even if it was off.</td>
+            </tr>
+            <tr data-method="addSlide" role="row">
+              <th scope="row" role="rowheader"><code>addSlide(content, index?, addBefore?)</code></th>
+              <td role="cell" data-label="Description">Insert a node, a collection of nodes or trusted HTML markup. Without an index, append; a boolean second argument prepends (<code>true</code>) or appends. A selector or plain text throws a <code>TypeError</code>.</td>
+            </tr>
+            <tr data-method="removeSlide" role="row">
+              <th scope="row" role="rowheader"><code>removeSlide(index, removeBefore?, removeAll?)</code></th>
+              <td role="cell" data-label="Description">Remove a slide. A boolean index selects the first (<code>true</code>) or last (<code>false</code>) slide; <code>removeAll</code> removes every slide.</td>
+            </tr>
+            <tr data-method="filterSlides" role="row">
+              <th scope="row" role="rowheader"><code>filterSlides(filter)</code>, <code>unfilterSlides()</code></th>
+              <td role="cell" data-label="Description">Keep slides matching a selector, a collection or a predicate <code>(index, element) =&gt; boolean</code>; the filter stays across rebuilds until you unfilter.</td>
+            </tr>
+            <tr data-method="setOption" role="row">
+              <th scope="row" role="rowheader"><code>setOption(key, value)</code>, <code>setOption(partial)</code></th>
+              <td role="cell" data-label="Description">Apply options. Live options update in place; others rebuild once.</td>
+            </tr>
+            <tr data-method="setPosition" role="row">
+              <th scope="row" role="rowheader"><code>setPosition()</code></th>
+              <td role="cell" data-label="Description">Recalculate the layout.</td>
+            </tr>
+            <tr data-method="refresh" role="row">
+              <th scope="row" role="rowheader"><code>refresh()</code></th>
+              <td role="cell" data-label="Description">Rebuild with the current options.</td>
+            </tr>
+            <tr data-method="destroy" role="row">
+              <th scope="row" role="rowheader"><code>destroy()</code></th>
+              <td role="cell" data-label="Description">Tear down the carousel and restore the original slides. Returns <code>undefined</code>.</td>
+            </tr>
+            <tr data-method="getOption" role="row">
+              <th scope="row" role="rowheader"><code>getOption(key)</code></th>
+              <td role="cell" data-label="Description">Read the typed effective value of an option.</td>
+            </tr>
+            <tr data-method="getOriginalSlide" role="row">
+              <th scope="row" role="rowheader"><code>getOriginalSlide(slide)</code></th>
+              <td role="cell" data-label="Description">Resolve a loop clone to its original slide.</td>
+            </tr>
+            <tr data-method="on" role="row">
+              <th scope="row" role="rowheader"><code>on(name, handler, options?)</code>, <code>off(name?, handler?)</code></th>
+              <td role="cell" data-label="Description">Subscribe to or remove instance event subscriptions. See <a href="#events">Events</a>.</td>
+            </tr>
+          </tbody>
+        </table>
+
+        <h3 id="getters-title">Getters</h3>
+        <table class="reference getters" role="table" aria-labelledby="getters-title">
+          <thead role="rowgroup">
+            <tr role="row">
+              <th scope="col" role="columnheader">Getter</th>
+              <th scope="col" role="columnheader">Description</th>
+            </tr>
+          </thead>
+          <tbody role="rowgroup">
+            <tr data-getter="element" role="row">
+              <th scope="row" role="rowheader"><code>element</code></th>
+              <td role="cell" data-label="Description">The root element.</td>
+            </tr>
+            <tr data-getter="slides" role="row">
+              <th scope="row" role="rowheader"><code>slides</code></th>
+              <td role="cell" data-label="Description">A read-only snapshot of the managed slides, excluding loop clones. With <code>rows</code> above <code>0</code> these are the generated grid slides.</td>
+            </tr>
+            <tr data-getter="slideCount" role="row">
+              <th scope="row" role="rowheader"><code>slideCount</code></th>
+              <td role="cell" data-label="Description">The number of managed slides.</td>
+            </tr>
+            <tr data-getter="currentSlide" role="row">
+              <th scope="row" role="rowheader"><code>currentSlide</code></th>
+              <td role="cell" data-label="Description">The current slide index.</td>
+            </tr>
+            <tr data-getter="animating" role="row">
+              <th scope="row" role="rowheader"><code>animating</code></th>
+              <td role="cell" data-label="Description">Whether a slide transition is running.</td>
+            </tr>
+            <tr data-getter="paused" role="row">
+              <th scope="row" role="rowheader"><code>paused</code></th>
+              <td role="cell" data-label="Description"><code>true</code> after a manual <code>pause()</code> or when effective <code>autoplay</code> is off. Hover, focus, swipe and <code>pauseOnOutOfView</code> do not change it.</td>
+            </tr>
+            <tr data-getter="scrollable" role="row">
+              <th scope="row" role="rowheader"><code>scrollable</code></th>
+              <td role="cell" data-label="Description"><code>true</code> when the current build has more slides than fit; <code>false</code> when everything fits or after destroy. Compare it in a <code>setPosition</code> handler to style carousels that fit.</td>
+            </tr>
+            <tr data-getter="destroyed" role="row">
+              <th scope="row" role="rowheader"><code>destroyed</code></th>
+              <td role="cell" data-label="Description">Whether the instance has been destroyed. Getters stay readable afterwards.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="band" id="migration" aria-labelledby="migration-title">
+      <div class="wrap">
+        <h2 class="section-title" id="migration-title">Migration</h2>
+
+        <h3 id="from-jquery-title">From slick-carousel (jQuery)</h3>
+        <p>
+          Slick keeps its option names, CSS classes and list/track/slide structure. Create an instance per
+          root, call native methods on it and listen to <code>slick:*</code> events.
+        </p>
+        <table class="reference migration" role="table" aria-labelledby="from-jquery-title">
+          <thead role="rowgroup">
+            <tr role="row">
+              <th scope="col" role="columnheader">slick-carousel</th>
+              <th scope="col" role="columnheader">modern-slick-carousel</th>
+            </tr>
+          </thead>
+          <tbody role="rowgroup">
+            <tr role="row">
+              <th scope="row" role="rowheader"><code>$(".js-carousel").slick(options)</code></th>
+              <td role="cell" data-label="Native"><code>Slick.init(".js-carousel", options)</code></td>
+            </tr>
+            <tr role="row">
+              <th scope="row" role="rowheader"><code>$(el).slick("getSlick")</code></th>
+              <td role="cell" data-label="Native"><code>Slick.getInstance(el)</code></td>
+            </tr>
+            <tr role="row">
+              <th scope="row" role="rowheader"><code>$(el).hasClass("slick-initialized")</code></th>
+              <td role="cell" data-label="Native"><code>Slick.getInstance(el) !== undefined</code></td>
+            </tr>
+            <tr role="row">
+              <th scope="row" role="rowheader"><code>$(el).slick("slickNext")</code>, <code>"slickPrev"</code></th>
+              <td role="cell" data-label="Native"><code>slick.next()</code>, <code>slick.prev()</code></td>
+            </tr>
+            <tr role="row">
+              <th scope="row" role="rowheader"><code>$(el).slick("slickGoTo", index, dontAnimate)</code></th>
+              <td role="cell" data-label="Native"><code>slick.goTo(index, dontAnimate)</code> or <code>slick.goTo(element)</code></td>
+            </tr>
+            <tr role="row">
+              <th scope="row" role="rowheader"><code>"slickPlay"</code>, <code>"slickPause"</code></th>
+              <td role="cell" data-label="Native"><code>slick.play()</code>, <code>slick.pause()</code></td>
+            </tr>
+            <tr role="row">
+              <th scope="row" role="rowheader"><code>"slickCurrentSlide"</code>, <code>slick.currentSlide</code></th>
+              <td role="cell" data-label="Native"><code>slick.currentSlide</code> (getter)</td>
+            </tr>
+            <tr role="row">
+              <th scope="row" role="rowheader"><code>"slickAdd"</code>, <code>"slickRemove"</code></th>
+              <td role="cell" data-label="Native"><code>slick.addSlide(node)</code>, <code>slick.removeSlide(index)</code></td>
+            </tr>
+            <tr role="row">
+              <th scope="row" role="rowheader"><code>"slickFilter", ":even"</code>, <code>"slickUnfilter"</code></th>
+              <td role="cell" data-label="Native"><code>slick.filterSlides((index) =&gt; index % 2 === 0)</code>, <code>slick.unfilterSlides()</code></td>
+            </tr>
+            <tr role="row">
+              <th scope="row" role="rowheader"><code>"slickGetOption", key</code>, <code>slick.options.key</code></th>
+              <td role="cell" data-label="Native"><code>slick.getOption("key")</code></td>
+            </tr>
+            <tr role="row">
+              <th scope="row" role="rowheader"><code>"slickSetOption", key, value, true</code></th>
+              <td role="cell" data-label="Native"><code>slick.setOption("key", value)</code></td>
+            </tr>
+            <tr role="row">
+              <th scope="row" role="rowheader"><code>$(el).slick("unslick")</code></th>
+              <td role="cell" data-label="Native"><code>slick.destroy()</code></td>
+            </tr>
+            <tr role="row">
+              <th scope="row" role="rowheader"><code>slick.$slider</code>, <code>slick.$slides</code></th>
+              <td role="cell" data-label="Native"><code>slick.element</code>, <code>slick.slides</code></td>
+            </tr>
+            <tr role="row">
+              <th scope="row" role="rowheader"><code>$(el).on("afterChange", (event, slick, current) =&gt; …)</code></th>
+              <td role="cell" data-label="Native"><code>slick.on("afterChange", ({ currentSlide }) =&gt; …)</code> or <code>el.addEventListener("slick:afterChange", …)</code></td>
+            </tr>
+            <tr role="row">
+              <th scope="row" role="rowheader"><code>JQuerySlickOptions</code></th>
+              <td role="cell" data-label="Native"><code>Partial&lt;SlickOptions&gt;</code></td>
+            </tr>
+          </tbody>
+        </table>
+
+        <h4>Optional jQuery bridge</h4>
+        <p>
+          For code that still calls <code>$.fn.slick</code>, register the bridge explicitly. Importing it has
+          no side effect, and an existing <code>$.fn.slick</code> is kept unless you pass
+          <code>{ replaceExisting: true }</code> (meant for a lazy-loader placeholder, never a live upstream
+          carousel).
+        </p>
+        <pre tabindex="0" aria-label="Register the optional jQuery bridge"><code class="language-js">import $ from "jquery";
+import { registerJQueryPlugin } from "@smartimpact-it/modern-slick-carousel/jquery";
+
+registerJQueryPlugin($);
+$(".js-carousel").slick({ slidesToShow: 2 });
+$(".js-carousel").on("afterChange.gallery", (event, slick, current) =&gt; {});</code></pre>
+        <p>
+          <code>$(selector).slick(options?)</code> reuses or creates an instance on every match. Actions apply
+          to every initialized match and return the collection; getters return the first match’s value.
+          Legacy jQuery events keep their positional arguments and namespaces. Unknown commands throw a
+          <code>TypeError</code>.
+        </p>
+        <table class="reference commands" role="table" aria-label="jQuery bridge commands">
+          <thead role="rowgroup">
+            <tr role="row">
+              <th scope="col" role="columnheader">Command</th>
+              <th scope="col" role="columnheader">Native</th>
+              <th scope="col" role="columnheader">Kind</th>
+            </tr>
+          </thead>
+          <tbody role="rowgroup">
+            <tr role="row"><th scope="row" role="rowheader"><code>slickNext</code>, <code>slickPrev</code></th><td role="cell" data-label="Native"><code>next</code>, <code>prev</code></td><td role="cell" data-label="Kind">Action</td></tr>
+            <tr role="row"><th scope="row" role="rowheader"><code>slickGoTo</code></th><td role="cell" data-label="Native"><code>goTo</code></td><td role="cell" data-label="Kind">Action</td></tr>
+            <tr role="row"><th scope="row" role="rowheader"><code>slickPlay</code>, <code>slickPause</code></th><td role="cell" data-label="Native"><code>play</code>, <code>pause</code></td><td role="cell" data-label="Kind">Action</td></tr>
+            <tr role="row"><th scope="row" role="rowheader"><code>slickAdd</code>, <code>slickRemove</code></th><td role="cell" data-label="Native"><code>addSlide</code>, <code>removeSlide</code></td><td role="cell" data-label="Kind">Action</td></tr>
+            <tr role="row"><th scope="row" role="rowheader"><code>slickFilter</code>, <code>slickUnfilter</code></th><td role="cell" data-label="Native"><code>filterSlides</code>, <code>unfilterSlides</code></td><td role="cell" data-label="Kind">Action</td></tr>
+            <tr role="row"><th scope="row" role="rowheader"><code>slickSetOption</code></th><td role="cell" data-label="Native"><code>setOption</code></td><td role="cell" data-label="Kind">Action (a trailing refresh boolean is ignored)</td></tr>
+            <tr role="row"><th scope="row" role="rowheader"><code>setPosition</code>, <code>refresh</code></th><td role="cell" data-label="Native"><code>setPosition</code>, <code>refresh</code></td><td role="cell" data-label="Kind">Action</td></tr>
+            <tr role="row"><th scope="row" role="rowheader"><code>unslick</code></th><td role="cell" data-label="Native"><code>destroy</code></td><td role="cell" data-label="Kind">Action (emits <code>unslick</code> first)</td></tr>
+            <tr role="row"><th scope="row" role="rowheader"><code>slickGetOption</code></th><td role="cell" data-label="Native"><code>getOption</code></td><td role="cell" data-label="Kind">Getter</td></tr>
+            <tr role="row"><th scope="row" role="rowheader"><code>slickCurrentSlide</code></th><td role="cell" data-label="Native"><code>currentSlide</code></td><td role="cell" data-label="Kind">Getter</td></tr>
+            <tr role="row"><th scope="row" role="rowheader"><code>getSlick</code></th><td role="cell" data-label="Native">the instance</td><td role="cell" data-label="Kind">Getter</td></tr>
+          </tbody>
+        </table>
+
+        <h3 id="from-3-title">From 3.x</h3>
+        <table class="reference migration" role="table" aria-labelledby="from-3-title">
+          <thead role="rowgroup">
+            <tr role="row">
+              <th scope="col" role="columnheader">3.x</th>
+              <th scope="col" role="columnheader">4.0</th>
+            </tr>
+          </thead>
+          <tbody role="rowgroup">
+            <tr role="row"><th scope="row" role="rowheader"><code>@smartimpact-it/modern-slick-carousel/full</code></th><td role="cell" data-label="4.0">Import from the package root; lazy loading is in the core.</td></tr>
+            <tr role="row"><th scope="row" role="rowheader"><code>root.slick</code></th><td role="cell" data-label="4.0"><code>Slick.getInstance(root)</code></td></tr>
+            <tr role="row"><th scope="row" role="rowheader"><code>slick.getSlick()</code></th><td role="cell" data-label="4.0">The instance itself, or <code>Slick.getInstance(root)</code></td></tr>
+            <tr role="row"><th scope="row" role="rowheader"><code>getCurrent()</code>, <code>slickCurrentSlide()</code></th><td role="cell" data-label="4.0"><code>currentSlide</code> getter</td></tr>
+            <tr role="row"><th scope="row" role="rowheader"><code>unslick()</code>, <code>unslicked</code></th><td role="cell" data-label="4.0"><code>destroy()</code>, <code>destroyed</code> (the <code>unslick</code> event remains for responsive <code>"unslick"</code>)</td></tr>
+            <tr role="row"><th scope="row" role="rowheader"><code>slickNext()</code> and other <code>slick*</code> instance aliases</th><td role="cell" data-label="4.0">Native names only on instances; the aliases remain jQuery commands.</td></tr>
+            <tr role="row"><th scope="row" role="rowheader"><code>addSlide()</code> / <code>removeSlide()</code> returning <code>false</code></th><td role="cell" data-label="4.0">Actions return the instance; check <code>slideCount</code> or events. <code>addSlide()</code> strings must be markup.</td></tr>
+            <tr role="row"><th scope="row" role="rowheader"><code>setOption(key, value, true)</code></th><td role="cell" data-label="4.0"><code>setOption(key, value)</code>; structural changes rebuild automatically.</td></tr>
+            <tr role="row"><th scope="row" role="rowheader"><code>root.addEventListener("afterChange", …)</code> with <code>detail = [slick, current]</code></th><td role="cell" data-label="4.0"><code>root.addEventListener("slick:afterChange", …)</code> with <code>detail = { slick, currentSlide }</code>; not cancelable</td></tr>
+            <tr role="row"><th scope="row" role="rowheader"><code>slick.on("afterChange.ns", (event, slick, current) =&gt; …)</code></th><td role="cell" data-label="4.0"><code>const off = slick.on("afterChange", ({ currentSlide }) =&gt; …)</code>: one short name, no namespaces, <code>return false</code> has no effect, removed after <code>destroy</code></td></tr>
+            <tr role="row"><th scope="row" role="rowheader">Listener added before <code>new Slick()</code> for <code>init</code></th><td role="cell" data-label="4.0">Still works with <code>slick:init</code>, or pass the <code>on</code> option</td></tr>
+            <tr role="row"><th scope="row" role="rowheader">Importing <code>./jquery</code> registered <code>$.fn.slick</code></th><td role="cell" data-label="4.0">Call <code>registerJQueryPlugin($)</code></td></tr>
+            <tr role="row"><th scope="row" role="rowheader">ES2020, older browsers</th><td role="cell" data-label="4.0">ES2022: Chrome 88, Firefox 90, Safari 15.4 or later</td></tr>
+          </tbody>
+        </table>
+        <p>
+          Behavior also changed: filters persist across rebuilds, manual pauses survive rebuilds, resize
+          observation is on by default, reduced motion is respected by default, gestures use Pointer Events,
+          hidden slides and clones stay out of the tab order, and <code>asNavFor</code> aligns a carousel
+          created later to its partner. See the changelog for the full list.
+        </p>
+
+        <h3>Pitfalls</h3>
+        <ul>
+          <li>The default <code>rows: 1</code> wraps every slide in generated grid elements, as Slick 1.8.1 does, so <code>.slick-slide</code>, <code>slides</code> and inline slide widths refer to the wrappers. Set <code>rows: 0</code> to keep your own elements as the slides.</li>
+          <li>A responsive <code>"unslick"</code> destroys the instance, and nothing re-creates it for you.</li>
+          <li><code>play()</code> turns <code>autoplay</code> on. Resume only carousels your code paused.</li>
+          <li><code>paused</code> is also <code>true</code> when autoplay is off, not only after <code>pause()</code>.</li>
+          <li><code>destroy()</code> returns <code>undefined</code>, so it ends a chain.</li>
+          <li>DOM events bubble: check <code>event.target</code> when carousels are nested.</li>
+          <li>Loop clones lose their IDs and listeners. Delegate from the root or use <code>onClone</code>. Cloned form controls keep their <code>name</code>, which affects radio groups and <code>FormData</code>.</li>
+          <li>Custom elements inside slides can disconnect and reconnect as Slick moves them into and out of the track.</li>
+        </ul>
+      </div>
+    </section>
+
+    <section class="band band-blue" id="browser-support" aria-labelledby="browser-support-title">
+      <div class="wrap">
+        <h2 class="section-title" id="browser-support-title">Browser support</h2>
+        <p>ES2022 modules: Chrome 88, Firefox 90 and Safari 15.4 or later. Tested with Playwright in Chromium, Firefox and WebKit.</p>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap">
+      <p>Based on Slick by Ken Wheeler and contributors. This site is adapted from the original Slick documentation site (<a href="https://kenwheeler.github.io/slick/">kenwheeler.github.io/slick</a>), MIT.</p>
+      <p class="footer-links">
+        <a href="https://github.com/siit-dev/modern-slick-carousel">GitHub</a>
+        <a href="https://github.com/siit-dev/modern-slick-carousel/blob/master/LICENSE">MIT license</a>
+        <a href="https://www.npmjs.com/package/@smartimpact-it/modern-slick-carousel">npm package</a>
+      </p>
+    </div>
+  </footer>
+</body>
+</html>
