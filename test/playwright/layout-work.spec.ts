@@ -184,7 +184,7 @@ test("built markup keeps form slides, class order and overridden arrows", async 
     const url = "/dist/modern-slick.js";
     const { default: Slick } = await import(url);
     const slider = document.querySelector(".slider")!;
-    slider.innerHTML = "<form><input name='nextElementSibling'></form><div>B</div><div>C</div>";
+    slider.innerHTML = "<form><input name='nextElementSibling'><input name='checkVisibility'></form><div>B</div><div>C</div>";
     const arrow = document.createElement("button");
     arrow.className = "slick-disabled custom";
     slider.before(arrow);
@@ -199,4 +199,36 @@ test("built markup keeps form slides, class order and overridden arrows", async 
     };
   });
   expect(state).toEqual({ slides: ["FORM", "DIV", "DIV"], arrow: "custom slick-arrow slick-disabled", next: "none" });
+});
+
+test("a form with a control named children can still be the root", async ({ page }) => {
+  await openPage(page, 0);
+  const count = await page.evaluate(async () => {
+    const url = "/dist/modern-slick.js";
+    const { default: Slick } = await import(url);
+    document.body.innerHTML = "<form><input name='children'><div class='step'>1</div><div class='step'>2</div></form>";
+    return new Slick(document.querySelector("form")!, { rows: 0, slide: ".step" }).slides.length;
+  });
+  expect(count).toBe(0);
+});
+
+test("an arrow that shows its companion keeps the companion's display", async ({ page }) => {
+  await openPage(page, 1);
+  const display = await page.evaluate(async () => {
+    const url = "/dist/modern-slick.js";
+    const { default: Slick } = await import(url);
+    const next = document.createElement("button");
+    customElements.define("linked-arrow", class extends HTMLElement {
+      static observedAttributes = ["style"];
+      attributeChangedCallback() {
+        if (this.style.display === "" && next.style.display === "none") next.style.display = "inline-flex";
+      }
+    });
+    const previous = document.createElement("linked-arrow");
+    const slider = document.querySelector(".slider")!;
+    slider.before(previous, next);
+    new Slick(slider, { prevArrow: previous, nextArrow: next });
+    return next.style.display;
+  });
+  expect(display).toBe("inline-flex");
 });

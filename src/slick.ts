@@ -440,7 +440,8 @@ function getHorizontalEdges(element: HTMLElement): number {
   const style = getComputedStyle(element);
   const margin = getMargin(style, "width");
   // Reading the width would force a layout. It only matters when a size would be negative.
-  if (margin >= 0 && element.checkVisibility?.()) return getPaddingAndBorder(style, "width") + margin;
+  // A form's named controls can hide its methods, so check that this is one.
+  if (margin >= 0 && typeof element.checkVisibility === "function" && element.checkVisibility()) return getPaddingAndBorder(style, "width") + margin;
   return getOuterWidth(element, true) - getContentWidth(element);
 }
 
@@ -498,7 +499,7 @@ function directChildrenMatching(
   selector?: string,
 ): HTMLElement[] {
   const children: HTMLElement[] = [];
-  for (const child of parent.children) {
+  for (const child of Array.from(parent.children)) {
     if (child instanceof HTMLElement && (!selector || child.matches(selector))) children.push(child);
   }
   return children;
@@ -2628,8 +2629,13 @@ export class Slick {
     }
     slider?.classList.remove("slick-loading");
     // Finish reading before writing: every switch between them updates the style again.
-    const hidden = this.#loadingControls().filter((element) => getComputedStyle(element).display === "none");
-    for (const element of hidden) element.style.display = "";
+    const hidden = this.#loadingControls()
+      .filter((element) => getComputedStyle(element).display === "none")
+      .map((element) => [element, element.style.display] as const);
+    // Showing one control can run code that sets another.
+    for (const [element, display] of hidden) {
+      if (element.style.display === display) element.style.display = "";
+    }
   }
 
   next(): this {
