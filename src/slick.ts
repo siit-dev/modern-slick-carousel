@@ -415,6 +415,22 @@ function getComputedPaddingTop(element: Element | null | undefined): number {
   return parseFloat(getComputedStyle(element).paddingTop || "0") || 0;
 }
 
+function getBoxEdges(
+  style: CSSStyleDeclaration,
+  axis: "width" | "height",
+  withMargin: boolean,
+): { paddingAndBorder: number; margin: number } {
+  const sides = axis === "width" ? ["Left", "Right"] as const : ["Top", "Bottom"] as const;
+  const pixels = (value: string) => parseFloat(value) || 0;
+  let paddingAndBorder = 0;
+  let margin = 0;
+  for (const side of sides) {
+    paddingAndBorder += pixels(style[`padding${side}`]) + pixels(style[`border${side}Width`]);
+    if (withMargin) margin += pixels(style[`margin${side}`]);
+  }
+  return { paddingAndBorder, margin };
+}
+
 function getLayoutSize(
   element: Element | null | undefined,
   axis: "width" | "height",
@@ -423,15 +439,7 @@ function getLayoutSize(
   if (!(element instanceof HTMLElement)) return 0;
 
   const style = element.ownerDocument.defaultView!.getComputedStyle(element);
-  const sides = axis === "width" ? ["Left", "Right"] as const : ["Top", "Bottom"] as const;
-  const pixels = (value: string) => parseFloat(value) || 0;
-  let paddingAndBorder = 0;
-  let margin = 0;
-  for (const side of sides) {
-    paddingAndBorder += pixels(style[`padding${side}`]) + pixels(style[`border${side}Width`]);
-    if (box === "margin") margin += pixels(style[`margin${side}`]);
-  }
-
+  const { paddingAndBorder, margin } = getBoxEdges(style, axis, box === "margin");
   const size = parseFloat(style[axis]);
   const resolvedPixels = style[axis].endsWith("px") && Number.isFinite(size);
   // Computed pixel sizes preserve fractions without applying transforms.
@@ -1243,6 +1251,8 @@ export class Slick {
         ? "translate3d(" + targetLeft + "px, 0, 0)"
         : "translate3d(0, " + targetLeft + "px, 0)";
 
+    // Start from the latest position, also when it was set just now, as after a loop.
+    void slideTrack.offsetWidth;
     if (this.#options.speed <= 0) {
       slideTrack.style.transform = transformValue;
       callback?.();
@@ -1598,8 +1608,9 @@ export class Slick {
 
   /** The breakpoint for the current size, or `undefined` while a measured root is hidden. */
   #targetBreakpoint(): number | null | undefined {
-    const windowWidth = window.innerWidth;
     const respondTo = this.#baseOptions.respondTo;
+    if (respondTo === "window" && !this.#breakpoints.length) return null;
+    const windowWidth = window.innerWidth;
     const sliderWidth = respondTo === "window" ? windowWidth
       : typeof ResizeObserver === "undefined" ? getContentWidth(this.#root) : this.#rootWidth();
     if (respondTo !== "window" && sliderWidth === 0 && typeof ResizeObserver !== "undefined") return undefined;
@@ -1677,6 +1688,7 @@ export class Slick {
     // Without a build, the base options apply, as for an "unslick" breakpoint.
     this.#computeOptions();
     this.#initializeInstanceEvents();
+    this.#windowWidth ||= window.innerWidth;
     this.#observeRootResize();
     // Our own DOM change can resize the root. Treat that size as seen, so a layout
     // that depends on the content can't make the carousel rebuild and unslick again.
@@ -2030,10 +2042,8 @@ export class Slick {
       coef: number;
 
     this.#slideOffset = 0;
-    verticalHeight = getOuterHeight(
-      this.#slides[0],
-      true,
-    );
+    // Measuring forces a layout, so skip it when only the width matters.
+    verticalHeight = this.#options.vertical ? getOuterHeight(this.#slides[0], true) : 0;
 
     if (this.#options.infinite === true) {
       if (this.#slideCount > slidesToShow) {
@@ -2227,6 +2237,8 @@ export class Slick {
     this.#initializeBuildEvents();
     this.#initializeInstanceEvents();
     if (document.readyState !== "loading") this.#position();
+    // innerWidth forces a layout, so read it when positioning has just done one.
+    this.#windowWidth ||= window.innerWidth;
     if (this.#destroyRequested) return;
     this.#updateArrows();
     const build = this.#buildEvents;
@@ -2283,7 +2295,6 @@ export class Slick {
     if (this.#instanceEvents) return;
     this.#instanceEvents = new AbortController();
     const { signal } = this.#instanceEvents;
-    this.#windowWidth = window.innerWidth;
     document.addEventListener("visibilitychange", () => this.#visibility(), { signal });
     window.addEventListener("orientationchange", () => this.#scheduleResize(true), { signal });
     window.addEventListener("resize", () => this.#scheduleResize(), { signal });
@@ -2301,7 +2312,10 @@ export class Slick {
     this.#resizeObserver = new ResizeObserver(([entry], observer) => {
       if (this.#resizeObserver !== observer) return;
       // Remember a hidden state even when the element is revealed before our frame.
-      if (entry.contentRect.width === 0) this.#layoutWidth = 0;
+      const { width } = entry.contentRect;
+      if (width === 0) this.#layoutWidth = 0;
+      // The first callback usually reports the width that was just used.
+      else if (width === this.#layoutWidth) return;
       this.#scheduleResize();
     });
     this.#resizeObserver.observe(this.#root);
@@ -2422,29 +2436,12 @@ export class Slick {
     this.#root.addEventListener("focusout", () => this.#focusHandlerOut(), { signal });
   }
 
-  #initUI(): void {
-    const prevArrowElements = this.#prevArrow;
-    const nextArrowElements = this.#nextArrow;
-    const dotsElement = this.#dots;
-
-    if (
-      this.#options.arrows === true &&
-      this.#slideCount > this.#options.slidesToShow
-    ) {
-      for (const element of prevArrowElements.concat(nextArrowElements)) {
-        if (getComputedStyle(element).display === "none") {
-          (element as HTMLElement).style.display = "";
-        }
-      }
-    }
-    if (
-      this.#options.dots === true &&
-      this.#slideCount > this.#options.slidesToShow
-    ) {
-      if (dotsElement && getComputedStyle(dotsElement).display === "none") {
-        dotsElement.style.display = "";
-      }
-    }
+  /** The arrows and dots that stay hidden until the carousel is positioned. */
+  #loadingControls(): HTMLElement[] {
+    if (this.#slideCount <= this.#options.slidesToShow) return [];
+    const controls = this.#options.arrows === true ? this.#prevArrow.concat(this.#nextArrow) : [];
+    if (this.#options.dots === true && this.#dots) controls.push(this.#dots);
+    return controls as HTMLElement[];
   }
 
   #ownsEvent(event: Event): boolean {
@@ -2637,13 +2634,21 @@ export class Slick {
     const slideTrack = this.#slideTrack;
     const slider = this.#root;
 
-    this.#position();
+    // Positioning needs the same style update, so checking the controls here costs nothing.
+    const isHidden = (element: Element) => getComputedStyle(element).display === "none";
+    const controls = this.#loadingControls();
+    const hidden = new Set(controls.filter(isHidden));
+    this.#position(true);
     if (this.#destroyRequested) return;
     if (slideTrack) {
       slideTrack.style.opacity = "1";
     }
     slider?.classList.remove("slick-loading");
-    this.#initUI();
+    // Finish reading before writing: every switch between them updates the style again.
+    for (const element of controls.filter((control) =>
+      (hidden.has(control) && control.style.display === "none") || isHidden(control))) {
+      element.style.display = "";
+    }
   }
 
   next(): this {
@@ -2921,7 +2926,8 @@ export class Slick {
 
     if (!firstSlide) return;
 
-    const firstSlideOuterHeight = getOuterHeight(firstSlide, true);
+    const { vertical, verticalSwiping } = this.#options;
+    const firstSlideOuterHeight = vertical ? getOuterHeight(firstSlide, true) : 0;
 
     if (this.#options.vertical === false) {
       if (this.#options.centerMode === true) {
@@ -2936,7 +2942,7 @@ export class Slick {
     }
 
     this.#listWidth = getContentWidth(list);
-    this.#listHeight = getContentHeight(list);
+    if (vertical || verticalSwiping) this.#listHeight = getContentHeight(list);
 
     if (
       this.#options.vertical === false &&
@@ -2953,9 +2959,10 @@ export class Slick {
         Math.ceil(firstSlideOuterHeight * trackSlides.length) + "px";
     }
 
-    const offset =
-      getOuterWidth(firstSlide, true) - getContentWidth(firstSlide);
     if (this.#options.variableWidth === false) {
+      // Read only the edges: reading the width too would force a layout.
+      const { paddingAndBorder, margin } = getBoxEdges(getComputedStyle(firstSlide), "width", true);
+      const offset = paddingAndBorder + margin;
       for (const slide of trackSlides) {
         slide.style.width = this.#slideWidth - offset + "px";
       }
@@ -3097,7 +3104,7 @@ export class Slick {
     return this;
   }
 
-  #position(): void {
+  #position(loading = false): void {
     if (this.#destroyed || this.#destroyRequested || this.#suspended) return;
     const canObserve = typeof ResizeObserver !== "undefined";
     if (canObserve) {
@@ -3110,7 +3117,12 @@ export class Slick {
       this.#setCSS(this.#getLeft(this.#currentSlide));
     else this.#setFade();
     // Measure after our own writes so a resulting observer callback is a no-op.
-    if (canObserve && this.#options.observeResize) this.#layoutWidth = this.#rootWidth();
+    // #init positions again once the document is parsed, and measures the result then.
+    if (canObserve && this.#options.observeResize && !(loading && document.readyState !== "loading")) {
+      this.#layoutWidth = this.#rootWidth();
+    }
+    // The class hides the slides. Setting it before measuring would style them all twice.
+    if (loading) this.#root.classList.add("slick-loading");
     fireEvent(this.#root, "setPosition", { slick: this });
   }
 
@@ -3440,28 +3452,8 @@ export class Slick {
   }
 
   #startLoad(): void {
-    const prevArrowElements = this.#prevArrow;
-    const nextArrowElements = this.#nextArrow;
-    const dotsElement = this.#dots;
-    const slider = this.#root;
-
-    if (
-      this.#options.arrows === true &&
-      this.#slideCount > this.#options.slidesToShow
-    ) {
-      for (const element of prevArrowElements.concat(nextArrowElements)) {
-        (element as HTMLElement).style.display = "none";
-      }
-    }
-    if (
-      this.#options.dots === true &&
-      this.#slideCount > this.#options.slidesToShow
-    ) {
-      if (dotsElement) {
-        dotsElement.style.display = "none";
-      }
-    }
-    slider?.classList.add("slick-loading");
+    for (const element of this.#loadingControls()) element.style.display = "none";
+    this.#root.classList.add("slick-loading");
   }
 
   #swipeStart(event: PointerEvent): void {
