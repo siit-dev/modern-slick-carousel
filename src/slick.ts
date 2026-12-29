@@ -374,11 +374,9 @@ function resolveSlickInsertNodes(content: SlickDomContent): Node[] {
 }
 
 function setArrowDisabledState(elements: Element[], disabled: boolean): void {
-  if (disabled) {
-    addClassName(elements, "slick-disabled");
-  } else {
-    removeClassName(elements, "slick-disabled");
-  }
+  // Removing it first keeps the class last, also on an arrow that already had it.
+  removeClassName(elements, "slick-disabled");
+  if (disabled) addClassName(elements, "slick-disabled");
 
   setAttributesOnElements(elements, {
     "aria-disabled": disabled ? "true" : "false",
@@ -437,6 +435,15 @@ function getOuterWidth(element: Element | null | undefined, includeMargin = fals
   return getLayoutSize(element, "width", includeMargin ? "margin" : "border");
 }
 
+/** The outer width minus the content width. */
+function getHorizontalEdges(element: HTMLElement): number {
+  const style = getComputedStyle(element);
+  const margin = getMargin(style, "width");
+  // Reading the width would force a layout. It only matters when a size would be negative.
+  if (margin >= 0 && element.checkVisibility?.()) return getPaddingAndBorder(style, "width") + margin;
+  return getOuterWidth(element, true) - getContentWidth(element);
+}
+
 function getContentHeight(element: Element | null | undefined): number {
   return getLayoutSize(element, "height", "content");
 }
@@ -491,7 +498,7 @@ function directChildrenMatching(
   selector?: string,
 ): HTMLElement[] {
   const children: HTMLElement[] = [];
-  for (let child = parent.firstElementChild; child; child = child.nextElementSibling) {
+  for (const child of parent.children) {
     if (child instanceof HTMLElement && (!selector || child.matches(selector))) children.push(child);
   }
   return children;
@@ -1664,7 +1671,6 @@ export class Slick {
     // Without a build, the base options apply, as for an "unslick" breakpoint.
     this.#computeOptions();
     this.#initializeInstanceEvents();
-    this.#windowWidth ||= window.innerWidth;
     this.#observeRootResize();
     // Our own DOM change can resize the root. Treat that size as seen, so a layout
     // that depends on the content can't make the carousel rebuild and unslick again.
@@ -2212,8 +2218,6 @@ export class Slick {
     this.#initializeBuildEvents();
     this.#initializeInstanceEvents();
     if (document.readyState !== "loading") this.#position();
-    // innerWidth forces a layout, so read it when positioning has just done one.
-    this.#windowWidth ||= window.innerWidth;
     if (this.#destroyRequested) return;
     this.#updateArrows();
     const build = this.#buildEvents;
@@ -2271,6 +2275,7 @@ export class Slick {
     if (this.#instanceEvents) return;
     this.#instanceEvents = new AbortController();
     const { signal } = this.#instanceEvents;
+    this.#windowWidth = window.innerWidth;
     document.addEventListener("visibilitychange", () => this.#visibility(), { signal });
     window.addEventListener("orientationchange", () => this.#scheduleResize(true), { signal });
     window.addEventListener("resize", () => this.#scheduleResize(), { signal });
@@ -2288,10 +2293,10 @@ export class Slick {
     this.#resizeObserver = new ResizeObserver(([entry], observer) => {
       if (this.#resizeObserver !== observer) return;
       // Remember a hidden state even when the element is revealed before our frame.
-      const { width } = entry.contentRect;
-      if (width === 0) this.#layoutWidth = 0;
-      // The first callback usually reports the width that was just used.
-      else if (width === this.#layoutWidth) return;
+      if (entry.contentRect.width === 0) this.#layoutWidth = 0;
+      // The first callback usually reports the size that was just used.
+      const width = this.#rootWidth();
+      if (width && width === this.#layoutWidth && window.innerWidth === this.#windowWidth) return;
       this.#scheduleResize();
     });
     this.#resizeObserver.observe(this.#root);
@@ -2616,10 +2621,6 @@ export class Slick {
     const slideTrack = this.#slideTrack;
     const slider = this.#root;
 
-    // Positioning needs the same style update, so checking the controls here costs nothing.
-    const isHidden = (element: Element) => getComputedStyle(element).display === "none";
-    const controls = this.#loadingControls();
-    const hidden = new Set(controls.filter(isHidden));
     this.#position(true);
     if (this.#destroyRequested) return;
     if (slideTrack) {
@@ -2627,10 +2628,8 @@ export class Slick {
     }
     slider?.classList.remove("slick-loading");
     // Finish reading before writing: every switch between them updates the style again.
-    for (const element of controls.filter((control) =>
-      (hidden.has(control) && control.style.display === "none") || isHidden(control))) {
-      element.style.display = "";
-    }
+    const hidden = this.#loadingControls().filter((element) => getComputedStyle(element).display === "none");
+    for (const element of hidden) element.style.display = "";
   }
 
   next(): this {
@@ -2942,9 +2941,7 @@ export class Slick {
     }
 
     if (this.#options.variableWidth === false) {
-      // Read only the edges: reading the width too would force a layout.
-      const style = getComputedStyle(firstSlide);
-      const width = this.#slideWidth - getPaddingAndBorder(style, "width") - getMargin(style, "width") + "px";
+      const width = this.#slideWidth - getHorizontalEdges(firstSlide) + "px";
       for (const slide of trackSlides) slide.style.width = width;
     }
   }
@@ -3101,8 +3098,6 @@ export class Slick {
     if (canObserve && this.#options.observeResize && !(loading && document.readyState !== "loading")) {
       this.#layoutWidth = this.#rootWidth();
     }
-    // The class hides the slides. Setting it before measuring would style them all twice.
-    if (loading) this.#root.classList.add("slick-loading");
     fireEvent(this.#root, "setPosition", { slick: this });
   }
 
@@ -3433,6 +3428,7 @@ export class Slick {
 
   #startLoad(): void {
     for (const element of this.#loadingControls()) element.style.display = "none";
+    this.#root.classList.add("slick-loading");
   }
 
   #swipeStart(event: PointerEvent): void {

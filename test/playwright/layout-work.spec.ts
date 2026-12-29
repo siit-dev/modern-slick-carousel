@@ -37,26 +37,28 @@ for (const infinite of [true, false]) {
 }
 
 test("a move made right after a loop starts from the slide the loop ended on", async ({ page, browserName }) => {
-  test.skip(browserName === "webkit", "WebKit keeps the finished transition running, also in 4.0.0");
+  test.skip(browserName === "webkit", "WebKit starts it from the clone, also in 4.0.0");
   await openPage(page, 1);
-  const positions = await page.evaluate(async () => {
+  const move = await page.evaluate(async () => {
     const url = "/dist/modern-slick.js";
     const { default: Slick } = await import(url);
     const slider = document.querySelector(".slider")!;
     const slick = new Slick(slider, { speed: 400, initialSlide: 4, respectReducedMotion: false });
     const track = slider.querySelector<HTMLElement>(".slick-track")!;
     const left = () => new DOMMatrix(getComputedStyle(track).transform).m41;
-    const start = left();
     // The loop to the first slide ends on its clone, and then jumps to the original.
     await new Promise<void>((resolve) => {
-      slick.on("afterChange", () => { slick.next(); resolve(); }, { once: true });
+      slick.on("afterChange", () => resolve(), { once: true });
       slick.next();
     });
-    return { start, afterLoop: left() };
+    slick.next();
+    return { from: left(), to: track.style.transform, slide: slick.currentSlide };
   });
-  expect(positions.start).toBe(-1500);
-  // From the first slide at -300 to the second at -600, not back from the clone at -1800.
-  expect(positions.afterLoop).toBeGreaterThan(-601);
+  expect(move.slide).toBe(1);
+  expect(move.to).toContain("-600px");
+  // It starts near the first slide at -300, not at the clone at -1800 or at its end.
+  expect(move.from).toBeLessThanOrEqual(-300);
+  expect(move.from).toBeGreaterThan(-450);
 });
 
 test("the first setPosition event still reports a loading carousel", async ({ page }) => {
@@ -75,4 +77,126 @@ test("the first setPosition event still reports a loading carousel", async ({ pa
     return states;
   });
   expect(states).toEqual([[true, "hidden"], [false, "visible"], [false, "visible"]]);
+});
+
+test("loading styles apply from the first measurement", async ({ page }) => {
+  await openPage(page, 1);
+  await page.addStyleTag({ content: `
+    .slick-loading .slick-list { padding: 0 20px; }
+    .slick-slide { transition: opacity 5s linear; }
+    .slick-loading .slick-slide { opacity: 0; }` });
+  const state = await page.evaluate(async () => {
+    const url = "/dist/modern-slick.js";
+    const { default: Slick } = await import(url);
+    const slider = document.querySelector(".slider")!;
+    const widths: string[] = [];
+    const slick = new Slick(slider, {
+      on: { setPosition: () => widths.push(slider.querySelector<HTMLElement>(".slick-slide")!.style.width) },
+    });
+    return { widths, opacity: Number(getComputedStyle(slick.slides[0]).opacity) };
+  });
+  expect(state.widths).toEqual(["260px", "300px"]);
+  expect(state.opacity).toBeLessThan(0.5);
+});
+
+test("a fade started right after construction animates both slides", async ({ page, browserName }) => {
+  test.skip(browserName !== "chromium", "The other browsers skip the incoming transition, also in 4.0.0");
+  await openPage(page, 1);
+  const opacities = await page.evaluate(async () => {
+    const url = "/dist/modern-slick.js";
+    const { default: Slick } = await import(url);
+    Object.defineProperty(document, "readyState", { configurable: true, value: "loading" });
+    const slick = new Slick(document.querySelector(".slider")!, {
+      fade: true, observeResize: false, speed: 5000, respectReducedMotion: false,
+    });
+    slick.next();
+    return (slick.slides as HTMLElement[]).slice(0, 2).map((slide) => Number(getComputedStyle(slide).opacity));
+  });
+  expect(opacities[0]).toBeGreaterThan(0.5);
+  expect(opacities[1]).toBeLessThan(0.5);
+});
+
+test("a resize inside a setPosition listener is still handled", async ({ page }) => {
+  await openPage(page, 0);
+  const widths = await page.evaluate(async () => {
+    const frame = document.createElement("iframe");
+    frame.style.cssText = "width: 400px; border: 0";
+    document.body.append(frame);
+    const inner = frame.contentDocument!;
+    inner.body.style.margin = "0";
+    inner.body.innerHTML = "<div class='slider'><div>1</div><div>2</div><div>3</div></div>";
+    const script = inner.createElement("script");
+    script.type = "module";
+    script.textContent = `import Slick from "${location.origin}/dist/modern-slick.js"; parent.InnerSlick = Slick; parent.dispatchEvent(new Event("inner"));`;
+    const ready = new Promise((resolve) => addEventListener("inner", resolve, { once: true }));
+    inner.body.append(script);
+    await ready;
+    const { InnerSlick } = window as unknown as { InnerSlick: typeof import("../../dist/modern-slick.js").default };
+    const slider = inner.querySelector(".slider")!;
+    const widths: string[] = [];
+    new InnerSlick(slider, { observeResize: false, on: { setPosition: () => {
+      widths.push(slider.querySelector<HTMLElement>(".slick-slide")!.style.width);
+      if (widths.length === 2) {
+        frame.style.width = "270px";
+        void frame.contentWindow!.innerWidth;
+      }
+    } } });
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    return widths;
+  });
+  expect(widths).toEqual(["400px", "400px", "270px"]);
+});
+
+test("a container resize is handled when the root has a scrollbar gutter", async ({ page }) => {
+  await openPage(page, 1);
+  await page.addStyleTag({ content: `
+    .slider { box-sizing: border-box; overflow-y: scroll; scrollbar-gutter: stable; }
+    .slider::-webkit-scrollbar { width: 15px; }` });
+  const difference = await page.evaluate(async () => {
+    const url = "/dist/modern-slick.js";
+    const { default: Slick } = await import(url);
+    const slider = document.querySelector<HTMLElement>(".slider")!;
+    const slick = new Slick(slider, { arrows: false });
+    const wait = () => new Promise((resolve) => setTimeout(resolve, 200));
+    await wait();
+    slider.style.width = "315px";
+    await wait();
+    return slider.querySelector(".slick-list")!.clientWidth - parseFloat(slick.slides[0].style.width);
+  });
+  expect(difference).toBe(0);
+});
+
+test("slide widths keep the clamped edges of narrow slides", async ({ page }) => {
+  await openPage(page, 1);
+  await page.addStyleTag({ content: ".slick-slide { max-width: 5px; margin-right: -20px; }" });
+  const width = await page.evaluate(async () => {
+    const url = "/dist/modern-slick.js";
+    const { default: Slick } = await import(url);
+    return new Slick(document.querySelector(".slider")!, {}).slides[0].style.width;
+  });
+  expect(width).toBe("305px");
+});
+
+test("built markup keeps form slides, class order and overridden arrows", async ({ page }) => {
+  await openPage(page, 1);
+  await page.addStyleTag({ content: ".override .slick-next { display: block !important; }" });
+  const state = await page.evaluate(async () => {
+    const url = "/dist/modern-slick.js";
+    const { default: Slick } = await import(url);
+    const slider = document.querySelector(".slider")!;
+    slider.innerHTML = "<form><input name='nextElementSibling'></form><div>B</div><div>C</div>";
+    const arrow = document.createElement("button");
+    arrow.className = "slick-disabled custom";
+    slider.before(arrow);
+    const slick = new Slick(slider, {
+      rows: 0, infinite: false, prevArrow: arrow,
+      on: { setPosition: () => slider.classList.add("override") },
+    });
+    return {
+      slides: slick.slides.map((slide: Element) => slide.tagName),
+      arrow: arrow.className,
+      next: slider.querySelector<HTMLElement>(".slick-next")!.style.display,
+    };
+  });
+  expect(state).toEqual({ slides: ["FORM", "DIV", "DIV"], arrow: "custom slick-arrow slick-disabled", next: "none" });
 });
