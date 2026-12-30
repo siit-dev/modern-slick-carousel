@@ -1191,6 +1191,18 @@ export class Slick {
         return;
       }
 
+      // Nobody sees less than a pixel move, but animating it updates the layout on every frame.
+      // Apply it before the transition, which stays for a slide that grows during the move.
+      const height = list.style.height;
+      if (!this.#motionTransitions.has(list) && height.endsWith("px") &&
+          Math.abs(targetHeight - parseFloat(height)) < 1) {
+        const { transitionDuration, transitionDelay } = getComputedStyle(list);
+        // A transition from the page would start here instead of ours.
+        if (transitionDuration === "0s" && transitionDelay === "0s") {
+          list.style.height = targetHeight + "px";
+          void list.offsetWidth;
+        }
+      }
       this.#setMotionTransition(list, "height");
       list.style.height = targetHeight + "px";
     }
@@ -1198,6 +1210,9 @@ export class Slick {
 
   #animateSlide(targetLeft: number, callback: () => void): void {
     const slideTrack = this.#slideTrack;
+    // Start from the latest position, also when it was set just now, as after a loop.
+    // Doing this before the height is measured and written updates the style once for both.
+    if (this.#transformsEnabled && this.#options.useCSS !== false) void slideTrack?.offsetWidth;
     this.#animateHeight();
 
     if (!slideTrack || !this.#positionProp) {
@@ -1234,8 +1249,6 @@ export class Slick {
         ? "translate3d(" + targetLeft + "px, 0, 0)"
         : "translate3d(0, " + targetLeft + "px, 0)";
 
-    // Start from the latest position, also when it was set just now, as after a loop.
-    void slideTrack.offsetWidth;
     if (this.#options.speed <= 0) {
       slideTrack.style.transform = transformValue;
       callback?.();
@@ -2291,13 +2304,23 @@ export class Slick {
     if (!this.#options.observeResize || this.#resizeObserver || typeof ResizeObserver === "undefined") return;
     // Without a build, only breakpoints measured on the root need its size.
     if (this.#suspended && this.#baseOptions.respondTo === "window") return;
+    let matched: { observed: number; layout: number } | null = null;
     this.#resizeObserver = new ResizeObserver(([entry], observer) => {
       if (this.#resizeObserver !== observer) return;
       // Remember a hidden state even when the element is revealed before our frame.
-      if (entry.contentRect.width === 0) this.#layoutWidth = 0;
+      const observedWidth = entry.contentRect.width;
+      if (observedWidth === 0) this.#layoutWidth = 0;
+      const sameWindow = window.innerWidth === this.#windowWidth;
+      // An animated height reports every frame. Measure only when a width changed. The observed
+      // width leaves out a scrollbar, so it says enough only without one, and without borders.
+      const { offsetWidth, clientWidth } = this.#root as HTMLElement;
+      const bare = offsetWidth === clientWidth;
+      if (sameWindow && bare && observedWidth === matched?.observed && this.#layoutWidth === matched.layout) return;
       // The first callback usually reports the size that was just used.
       const width = this.#rootWidth();
-      if (width && width === this.#layoutWidth && window.innerWidth === this.#windowWidth) return;
+      const same = width > 0 && width === this.#layoutWidth;
+      matched = same && bare ? { observed: observedWidth, layout: width } : null;
+      if (same && sameWindow) return;
       this.#scheduleResize();
     });
     this.#resizeObserver.observe(this.#root);

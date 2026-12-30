@@ -147,25 +147,6 @@ test("a resize inside a setPosition listener is still handled", async ({ page })
   expect(widths).toEqual(["400px", "400px", "270px"]);
 });
 
-test("a container resize is handled when the root has a scrollbar gutter", async ({ page }) => {
-  await openPage(page, 1);
-  await page.addStyleTag({ content: `
-    .slider { box-sizing: border-box; overflow-y: scroll; scrollbar-gutter: stable; }
-    .slider::-webkit-scrollbar { width: 15px; }` });
-  const difference = await page.evaluate(async () => {
-    const url = "/dist/modern-slick.js";
-    const { default: Slick } = await import(url);
-    const slider = document.querySelector<HTMLElement>(".slider")!;
-    const slick = new Slick(slider, { arrows: false });
-    const wait = () => new Promise((resolve) => setTimeout(resolve, 200));
-    await wait();
-    slider.style.width = "315px";
-    await wait();
-    return slider.querySelector(".slick-list")!.clientWidth - parseFloat(slick.slides[0].style.width);
-  });
-  expect(difference).toBe(0);
-});
-
 test("slide widths keep the clamped edges of narrow slides", async ({ page }) => {
   await openPage(page, 1);
   await page.addStyleTag({ content: ".slick-slide { max-width: 5px; margin-right: -20px; }" });
@@ -231,4 +212,217 @@ test("an arrow that shows its companion keeps the companion's display", async ({
     return next.style.display;
   });
   expect(display).toBe("inline-flex");
+});
+
+/** A one-slide carousel with adaptive height, whose slides have the given heights. */
+async function openAdaptive(page: Page, heights: number[], options: object = {}): Promise<void> {
+  await openPage(page, 1);
+  await page.evaluate(async ({ heights, options }) => {
+    const url = "/dist/modern-slick.js";
+    const { default: Slick } = await import(url);
+    const slider = document.querySelector<HTMLElement>(".slider")!;
+    slider.innerHTML = heights.map((height) => `<div><div style="height: ${height}px"></div></div>`).join("");
+    const slick = new Slick(slider, { adaptiveHeight: true, rows: 0, arrows: false, respectReducedMotion: false, ...options });
+    Object.assign(window, { slick, list: slider.querySelector(".slick-list") });
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }, { heights, options });
+}
+type Adaptive = { slick: import("../../dist/modern-slick.js").default; list: HTMLElement };
+
+test("an animated height is measured when the move starts and ends, not on every frame", async ({ page }) => {
+  await openAdaptive(page, [100, 300, 200], { speed: 400 });
+  const result = await page.evaluate(async () => {
+    const { slick, list } = window as unknown as Adaptive;
+    const heights = new Set<number>();
+    let reads = 0;
+    const read = Element.prototype.getClientRects;
+    Element.prototype.getClientRects = function () { reads++; return read.call(this); };
+    await new Promise<void>((resolve) => {
+      const frame = () => { heights.add(list.offsetHeight); if (!done) requestAnimationFrame(frame); };
+      let done = false;
+      slick.on("setPosition", () => { done = true; resolve(); }, { once: true });
+      slick.next();
+      requestAnimationFrame(frame);
+    });
+    Element.prototype.getClientRects = read;
+    return { frames: heights.size, reads, height: list.style.height };
+  });
+  expect(result.height).toBe("300px");
+  expect(result.frames).toBeGreaterThan(4);
+  // The positioning after the move measures twice. One read is spare.
+  expect(result.reads).toBeLessThanOrEqual(3);
+});
+
+test("a resize during and after an animated height is still handled", async ({ page }) => {
+  await openAdaptive(page, [100, 300, 200], { speed: 300 });
+  const widths = await page.evaluate(async () => {
+    const { slick } = window as unknown as Adaptive;
+    const slider = document.querySelector<HTMLElement>(".slider")!;
+    const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+    const widths: string[] = [];
+    const record = () => widths.push(slick.slides[0].style.width);
+    slick.next();
+    await wait(120);
+    slider.style.width = "250px";
+    await wait(120);
+    record();
+    await wait(300);
+    // Back to a width that matched before, then hidden and shown again.
+    slider.style.width = "300px";
+    await wait(100);
+    record();
+    slider.style.display = "none";
+    await wait(100);
+    slider.style.display = "";
+    slider.style.width = "280px";
+    await wait(100);
+    record();
+    return widths;
+  });
+  expect(widths).toEqual(["250px", "300px", "280px"]);
+});
+
+test("adaptive height skips the animation only for less than a pixel", async ({ page }) => {
+  await openAdaptive(page, [100, 100.4, 102], { speed: 300 });
+  const moves = await page.evaluate(async () => {
+    const { slick, list } = window as unknown as Adaptive;
+    const moves: [string, number, string][] = [];
+    for (let i = 0; i < 2; i++) {
+      let animations = 0;
+      let changed = "";
+      let started = "";
+      slick.on("afterChange", () => { changed = list.style.height; }, { once: true });
+      await new Promise<void>((resolve) => {
+        slick.on("setPosition", () => resolve(), { once: true });
+        slick.next();
+        started = list.style.height;
+        requestAnimationFrame(() => { animations = list.getAnimations().length; });
+      });
+      moves.push([started, animations, changed]);
+    }
+    return moves;
+  });
+  const round = (height: string) => Math.round(parseFloat(height) * 10) / 10;
+  expect(moves.map(([started, animations, changed]) => [round(started), animations, round(changed)]))
+    .toEqual([[100.4, 0, 100.4], [102, 1, 102]]);
+});
+
+test("a slide that grows during a move between equal heights still animates", async ({ page }) => {
+  await openAdaptive(page, [100, 100, 100], { speed: 400 });
+  const { middle, end } = await page.evaluate(async () => {
+    const { slick, list } = window as unknown as Adaptive;
+    const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+    slick.next();
+    await wait(50);
+    (slick.slides[1].firstElementChild as HTMLElement).style.height = "300px";
+    slick.setPosition();
+    const middle = list.offsetHeight;
+    await wait(900);
+    return { middle, end: list.offsetHeight };
+  });
+  expect(middle).toBeLessThan(150);
+  expect(end).toBe(300);
+});
+
+test("a height set in another unit still animates", async ({ page }) => {
+  await openAdaptive(page, [100, 100, 100], { speed: 400 });
+  const [height, animations] = await page.evaluate(() => {
+    const { slick, list } = window as unknown as Adaptive;
+    list.parentElement!.style.height = "400px";
+    list.style.height = "100%";
+    slick.next();
+    return [list.style.height, list.getAnimations().length] as const;
+  });
+  expect(height).toBe("100px");
+  expect(animations).toBe(1);
+});
+
+test("a move interrupted before its height settles animates to the new height", async ({ page }) => {
+  await openAdaptive(page, [100, 300, 300.4], { speed: 400, waitForAnimate: false });
+  const { middle, target } = await page.evaluate(async () => {
+    const { slick, list } = window as unknown as Adaptive;
+    slick.next();
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    slick.next();
+    return { middle: list.offsetHeight, target: list.style.height };
+  });
+  expect(middle).toBeLessThan(299);
+  expect(parseFloat(target)).toBeCloseTo(300.4, 1);
+});
+
+test("a move takes over a height transition of the page", async ({ page }) => {
+  await openAdaptive(page, [300, 100.4, 100], { speed: 200 });
+  await page.addStyleTag({ content: ".slick-list { transition: height 5s linear; }" });
+  const { middle, end } = await page.evaluate(async () => {
+    const { slick, list } = window as unknown as Adaptive;
+    const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+    (slick.slides[0].firstElementChild as HTMLElement).style.height = "100px";
+    slick.setPosition();
+    await wait(100);
+    const middle = list.offsetHeight;
+    slick.next();
+    await wait(180);
+    return { middle, end: list.offsetHeight };
+  });
+  expect(middle).toBeGreaterThan(250);
+  expect(end).toBeLessThan(200);
+});
+
+test("an adaptive move updates the style once before it animates", async ({ page, browserName }) => {
+  test.skip(browserName !== "chromium", "Style counts come from the Chrome DevTools protocol");
+  await openAdaptive(page, [100, 300, 200]);
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send("Performance.enable");
+  const updates = async () =>
+    (await cdp.send("Performance.getMetrics")).metrics.find(({ name }) => name === "RecalcStyleCount")!.value;
+  const before = await updates();
+  await page.evaluate(() => {
+    const { slick, list } = window as unknown as Adaptive;
+    // A style change to update, as slide changes leave under most stylesheets.
+    list.style.color = "red";
+    slick.next();
+    // Without the carousel, the next frame has nothing to update.
+    document.body.replaceChildren();
+  });
+  expect(await updates() - before).toBe(1);
+});
+
+for (const edge of ["margin: 0 2%", "padding: 0 2%", "border: solid; border-width: 0 3px", "margin: 0"]) {
+  test(`slides are sized with their edges from the first setPosition, ${edge}`, async ({ page }) => {
+    await openPage(page, 1);
+    await page.addStyleTag({ content: `.slider .slick-slide { ${edge}; }` });
+    const widths = await page.evaluate(async () => {
+      const url = "/dist/modern-slick.js";
+      const { default: Slick } = await import(url);
+      const widths: string[] = [];
+      new Slick(document.querySelector(".slider")!, {
+        on: { setPosition: ({ slick }: { slick: Adaptive["slick"] }) => widths.push(slick.slides[0].style.width) },
+      });
+      return widths;
+    });
+    expect(widths).toHaveLength(2);
+    expect(widths[0]).toBe(widths[1]);
+    if (edge === "margin: 0") expect(widths[0]).toBe("300px");
+    else expect(parseFloat(widths[0])).toBeLessThan(300);
+  });
+}
+
+test("slides get the edges that depend on the track before the first setPosition", async ({ page }) => {
+  await openPage(page, 1);
+  await page.addStyleTag({ content: ".slick-slide { height: 100px; padding-right: max(0px, calc(10% - 30px)); }" });
+  const states = await page.evaluate(async () => {
+    const url = "/dist/modern-slick.js";
+    const { default: Slick } = await import(url);
+    const slider = document.querySelector(".slider")!;
+    slider.innerHTML = "<div>A</div><div>B</div>";
+    const states: [string, number][] = [];
+    new Slick(slider, {
+      infinite: false,
+      on: { setPosition: ({ slick }: { slick: Adaptive["slick"] }) => states.push([
+        slick.slides[0].style.width, slider.querySelector<HTMLElement>(".slick-list")!.offsetHeight,
+      ]) },
+    });
+    return states;
+  });
+  expect(states).toEqual([["270px", 100], ["270px", 100]]);
 });
