@@ -3283,9 +3283,8 @@ export class Slick {
 
     for (const slide of allSlides) {
       const visible = slide.classList.contains("slick-active");
-      const clone = slide.classList.contains("slick-cloned");
       if (!visible) slide.setAttribute("aria-hidden", "true");
-      if (this.#options.accessibility && (!visible || clone)) setElementAttribute(slide, "tabindex", "-1");
+      if (this.#options.accessibility && (!visible || slide.classList.contains("slick-cloned"))) setElementAttribute(slide, "tabindex", "-1");
     }
     this.#updateDescendantTabOrder();
 
