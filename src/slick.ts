@@ -2652,12 +2652,14 @@ export class Slick {
     }
     slider?.classList.remove("slick-loading");
     // Finish reading before writing: every switch between them updates the style again.
-    const hidden = this.#loadingControls()
-      .filter((element) => getComputedStyle(element).display === "none")
-      .map((element) => [element, element.style.display] as const);
-    // Showing one control can run code that sets another.
-    for (const [element, display] of hidden) {
-      if (element.style.display === display) element.style.display = "";
+    const controls = this.#loadingControls().map((element) =>
+      [element, element.style.display, getComputedStyle(element).display === "none"] as const);
+    // Showing one control can change another, by a script or a sibling selector.
+    for (const [element, display, hidden] of controls) {
+      const current = element.style.display;
+      if (hidden && current === display || current && getComputedStyle(element).display === "none") {
+        element.style.display = "";
+      }
     }
   }
 

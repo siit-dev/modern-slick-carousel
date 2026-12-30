@@ -426,3 +426,39 @@ test("slides get the edges that depend on the track before the first setPosition
   });
   expect(states).toEqual([["270px", 100], ["270px", 100]]);
 });
+
+test("an arrow that hides its companion in another way still leaves it shown", async ({ page }) => {
+  await openPage(page, 1);
+  const display = await page.evaluate(async () => {
+    const url = "/dist/modern-slick.js";
+    const { default: Slick } = await import(url);
+    const next = document.createElement("button");
+    customElements.define("linked-arrow", class extends HTMLElement {
+      static observedAttributes = ["style"];
+      attributeChangedCallback() {
+        if (this.style.display === "" && next.style.display === "none") next.style.display = "var(--closed, none)";
+      }
+    });
+    const previous = document.createElement("linked-arrow");
+    const slider = document.querySelector(".slider")!;
+    slider.before(previous, next);
+    new Slick(slider, { prevArrow: previous, nextArrow: next });
+    return getComputedStyle(next).display;
+  });
+  expect(display).not.toBe("none");
+});
+
+test("an arrow that its companion's style kept visible is shown afterwards", async ({ page }) => {
+  await openPage(page, 1);
+  await page.addStyleTag({
+    content: '.slick-prev[style*="display: none"] ~ .slick-next { display: block !important; }',
+  });
+  const display = await page.evaluate(async () => {
+    const url = "/dist/modern-slick.js";
+    const { default: Slick } = await import(url);
+    const slider = document.querySelector(".slider")!;
+    new Slick(slider, {});
+    return getComputedStyle(slider.querySelector(".slick-next")!).display;
+  });
+  expect(display).not.toBe("none");
+});
