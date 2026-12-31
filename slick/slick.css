@@ -38,8 +38,11 @@ slick-carousel
     cursor: grab;
     user-select: none;
 }
-.slick-list.dragging {
-    cursor: grabbing;
+/* Every descendant inherits the cursor, so skip that work on touch-only devices. */
+@media (any-pointer: fine) {
+    .slick-list.dragging {
+        cursor: grabbing;
+    }
 }
 
 .slick-slider .slick-track,
