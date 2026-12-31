@@ -80,7 +80,8 @@ test("the scroll indicator follows a touch swipe and a tap on its previous arrow
   expect(await current(page, id)).toBe(1);
   expect((await thumb.boundingBox())!.x).toBeCloseTo(initial.x + initial.width, 0);
   await page.locator(".slick-indicator .slick-prev").tap();
-  expect(await current(page, id)).toBe(0);
+  // The button navigates on the click synthesized after touchend.
+  await expect.poll(() => current(page, id)).toBe(0);
   expect((await thumb.boundingBox())!.x).toBeCloseTo(initial.x, 0);
 });
 
