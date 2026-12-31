@@ -107,6 +107,26 @@
     content: var(--slick-prev-character);
 }
 
+/* Scroll indicator */
+.slick-indicator > .slick-arrow
+{
+    position: static;
+    transform: none;
+}
+.slick-indicator > .slick-arrow:focus-visible
+{
+    outline: var(--slick-focus-outline, 2px solid var(--slick-arrow-color));
+}
+/* Regular arrows stay centered on the list, excluding the indicator row. */
+.slick-indicator-above > .slick-arrow
+{
+    top: calc(50% + (var(--slick-indicator-height, 32px) + var(--slick-indicator-gap, 16px)) / 2);
+}
+.slick-indicator-below > .slick-arrow
+{
+    top: calc(50% - (var(--slick-indicator-height, 32px) + var(--slick-indicator-gap, 16px)) / 2);
+}
+
 /* Dots */
 .slick-dotted.slick-slider
 {

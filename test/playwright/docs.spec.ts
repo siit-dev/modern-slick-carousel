@@ -14,10 +14,11 @@ test("the docs load every demo and the complete API reference using local resour
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/_site/index.html");
 
-  // 16 classic sliders plus the two <slick-carousel> elements. The lazy thumbnail
+  // 17 classic sliders plus the two <slick-carousel> elements. The lazy thumbnail
   // element is far below the viewport: its gallery's asNavFor activates it.
-  await expect(page.locator("#demos .demo-slider")).toHaveCount(18);
-  await expect(page.locator("#demos .demo-slider.slick-initialized")).toHaveCount(18);
+  await expect(page.locator("#demos .demo-slider")).toHaveCount(19);
+  await expect(page.locator("#demos .demo-slider.slick-initialized")).toHaveCount(19);
+  await expect(page.locator("#element-thumbs > .slick-indicator + .slick-list")).toHaveCount(1);
   expect(await page.evaluate(() => customElements.get("slick-carousel") !== undefined)).toBe(true);
   expect(await page.evaluate(async () => {
     const gallery = document.querySelector("#element-gallery") as HTMLElement & { ready: Promise<unknown>; slick: unknown };
@@ -34,7 +35,7 @@ test("the docs load every demo and the complete API reference using local resour
       rendered: script.previousElementSibling?.querySelector("code.language-js")?.textContent,
     })),
   );
-  expect(snippets).toHaveLength(16);
+  expect(snippets).toHaveLength(17);
   for (const { source, rendered } of snippets) {
     expect(rendered).toMatch(/^import (Slick|\{ defineSlickElement \}) from /);
     expect(rendered?.replace(/^ +/gm, "")).toBe(source?.trim().replace(/^ +/gm, ""));
@@ -94,6 +95,12 @@ test("the docs load every demo and the complete API reference using local resour
 
 test("the docs demonstrate native navigation, slide mutations, filtering, and teardown", async ({ page }) => {
   await page.goto("/_site/index.html");
+
+  const demo = page.locator("#demo-scroll-indicator");
+  await demo.getByRole("combobox").selectOption("around");
+  await expect(demo.locator(".slick-prev + .slick-indicator-bar + .slick-next")).toBeVisible();
+  await demo.getByRole("button", { name: "Next" }).click();
+  await expect(demo.locator(".slick-current")).toHaveText("2");
 
   await page.locator("#demo-single-item").getByRole("button", { name: "Next", exact: true }).click();
   await expect(page.locator("#single-item-events li")).toHaveText(["init", "beforeChange 0 → 1", "afterChange 1"]);

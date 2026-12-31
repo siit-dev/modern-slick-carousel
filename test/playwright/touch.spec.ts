@@ -71,6 +71,19 @@ for (const { label, options, dx, dy, touchAction } of [
   });
 }
 
+test("the scroll indicator follows a touch swipe and a tap on its previous arrow", async ({ page }) => {
+  await page.goto(fixture);
+  const id = await mount(page, "#carousel", { rows: 0, speed: 0, scrollIndicator: true });
+  const thumb = page.locator(".slick-indicator-thumb");
+  const initial = (await thumb.boundingBox())!;
+  await swipe(page, -180, 0);
+  expect(await current(page, id)).toBe(1);
+  expect((await thumb.boundingBox())!.x).toBeCloseTo(initial.x + initial.width, 0);
+  await page.locator(".slick-indicator .slick-prev").tap();
+  expect(await current(page, id)).toBe(0);
+  expect((await thumb.boundingBox())!.x).toBeCloseTo(initial.x, 0);
+});
+
 test("a vertical touch swipe does not navigate", async ({ page }) => {
   await page.goto(fixture);
   const id = await mount(page, "#carousel", { rows: 0, speed: 0 });

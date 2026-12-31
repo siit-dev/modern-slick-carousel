@@ -46,6 +46,7 @@
           <li>CSS transitions for sliding and fading</li>
           <li>Mouse, touch and pen swipes with Pointer Events</li>
           <li>Infinite looping</li>
+          <li>A <a href="#demo-scroll-indicator">scroll indicator</a> that follows the visible slides</li>
           <li>Keyboard navigation and ARIA updates</li>
           <li>Add, remove, and filter slides</li>
           <li>Autoplay that can pause out of view</li>
@@ -122,6 +123,58 @@
               slidesToScroll: 3,
             });
           </script>
+        </article>
+
+        <article class="demo" id="demo-scroll-indicator">
+          <h2 id="scroll-indicator-title">Scroll Indicator</h2>
+          <p>
+            With three of eight slides visible, the thumb covers three eighths of the bar.
+            Swipe or use the arrows to see it wrap. The bar itself is visual only.
+          </p>
+          <div class="demo-slider scroll-example slick-reserve-indicator-below" role="group" aria-labelledby="scroll-indicator-title">
+            <div><h3>1</h3></div>
+            <div><h3>2</h3></div>
+            <div><h3>3</h3></div>
+            <div><h3>4</h3></div>
+            <div><h3>5</h3></div>
+            <div><h3>6</h3></div>
+            <div><h3>7</h3></div>
+            <div><h3>8</h3></div>
+          </div>
+          <label for="indicator-layout">Arrow placement</label>
+          <select id="indicator-layout">
+            <option value="end">After the bar</option>
+            <option value="start">Before the bar</option>
+            <option value="around">Either side of the bar</option>
+            <option value="regular">Beside the slides</option>
+          </select>
+          <p>
+            Set <code>scrollIndicator: true</code> for a full-width row below the slides.
+            This example narrows the whole row on larger screens, including the arrows and gaps.
+          </p>
+          <script type="module" data-demo="scroll-indicator">
+            import Slick from "@smartimpact-it/modern-slick-carousel";
+
+            const [slider] = Slick.init(".scroll-example", {
+              slidesToShow: 3,
+              scrollIndicator: true,
+              scrollIndicatorWidth: "var(--controls-width, 60%)",
+              responsive: [
+                { breakpoint: 768, settings: { scrollIndicatorWidth: "calc(100% - 1rem)" } },
+              ],
+            });
+
+            const placement = document.querySelector("#indicator-layout");
+            placement.addEventListener("change", () => {
+              slider.setOption("scrollIndicatorArrows", placement.value);
+            });
+          </script>
+          <p>
+            To prevent the row from shifting the page, load <code>slick.css</code> before first paint
+            and put <code>slick-reserve-indicator-below</code> on the slider. For a row above, use
+            <code>scrollIndicatorPosition: "above"</code> and <code>slick-reserve-indicator-above</code>.
+            The space stays reserved if every slide fits. See the <a href="#demo-custom-element">lazy example</a>.
+          </p>
         </article>
 
         <article class="demo" id="demo-responsive-display">
@@ -551,7 +604,7 @@
           <p>
             Register <code>&lt;slick-carousel&gt;</code> once and write markup: there is no init code per
             carousel. The thumbnail strip is lazy, and the gallery activates it because it names it in
-            <code>asNavFor</code>.
+            <code>asNavFor</code>. The thumbnail strip reserves space above the slides for its indicator.
           </p>
           <div class="element-demo" data-markup>
             <slick-carousel id="element-gallery" class="demo-slider" aria-label="Gallery"
@@ -562,9 +615,10 @@
               <div><h3>4</h3></div>
               <div><h3>5</h3></div>
             </slick-carousel>
-            <slick-carousel id="element-thumbs" class="demo-slider slider-nav centered-slides" aria-label="Thumbnails"
+            <slick-carousel id="element-thumbs" class="demo-slider centered-slides slick-reserve-indicator-above" aria-label="Thumbnails"
               loading="lazy"
-              options='{"slidesToShow": 3, "centerMode": true, "focusOnSelect": true, "asNavFor": "#element-gallery"}'>
+              options='{"slidesToShow": 3, "centerMode": true, "focusOnSelect": true, "asNavFor": "#element-gallery",
+                "scrollIndicator": true, "scrollIndicatorPosition": "above", "scrollIndicatorArrows": "regular"}'>
               <div><h3>1</h3></div>
               <div><h3>2</h3></div>
               <div><h3>3</h3></div>
@@ -1072,6 +1126,30 @@ document.addEventListener("shopify:section:unload", (event) =&gt; {
               <td role="cell" data-label="Type"><code>boolean</code></td>
               <td role="cell" data-label="Default"><code>false</code></td>
               <td role="cell" data-label="Description">Right-to-left layout and navigation.</td>
+            </tr>
+            <tr id="option-scrollIndicator" data-option="scrollIndicator" role="row">
+              <th scope="row" role="rowheader"><code>scrollIndicator</code></th>
+              <td role="cell" data-label="Type"><code>boolean</code></td>
+              <td role="cell" data-label="Default"><code>false</code></td>
+              <td role="cell" data-label="Description">Show a <a href="#demo-scroll-indicator">moving thumb</a> on horizontal, non-fading sliders with content to scroll. The thumb covers at least 8% of the bar.</td>
+            </tr>
+            <tr id="option-scrollIndicatorArrows" data-option="scrollIndicatorArrows" role="row">
+              <th scope="row" role="rowheader"><code>scrollIndicatorArrows</code></th>
+              <td role="cell" data-label="Type"><code>string</code></td>
+              <td role="cell" data-label="Default"><code>"end"</code></td>
+              <td role="cell" data-label="Description">Place built-in arrows after the bar (<code>"end"</code>), before it (<code>"start"</code>), on either side (<code>"around"</code>) or beside the slides (<code>"regular"</code>). Existing elements and external arrow containers stay in place.</td>
+            </tr>
+            <tr id="option-scrollIndicatorPosition" data-option="scrollIndicatorPosition" role="row">
+              <th scope="row" role="rowheader"><code>scrollIndicatorPosition</code></th>
+              <td role="cell" data-label="Type"><code>string</code></td>
+              <td role="cell" data-label="Default"><code>"below"</code></td>
+              <td role="cell" data-label="Description">Place the row <code>"above"</code> or <code>"below"</code> the slides.</td>
+            </tr>
+            <tr id="option-scrollIndicatorWidth" data-option="scrollIndicatorWidth" role="row">
+              <th scope="row" role="rowheader"><code>scrollIndicatorWidth</code></th>
+              <td role="cell" data-label="Type"><code>string</code></td>
+              <td role="cell" data-label="Default"><code>"100%"</code></td>
+              <td role="cell" data-label="Description">CSS width of the centered row including adjacent arrows and gaps. Accepts percentages, lengths, <code>var()</code> and <code>calc()</code>.</td>
             </tr>
             <tr id="option-slide" data-option="slide" role="row">
               <th scope="row" role="rowheader"><code>slide</code></th>

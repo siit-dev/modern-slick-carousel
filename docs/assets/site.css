@@ -202,6 +202,28 @@ li + li {
   font-weight: 750;
 }
 
+.scroll-example,
+#element-thumbs {
+  --slick-indicator-color: var(--ink);
+  --slick-indicator-track-color: rgb(255 255 255 / 55%);
+  --slick-indicator-thickness: 4px;
+  --slick-indicator-height: 36px;
+}
+
+.scroll-example:not(.slick-initialized) > div:not(:first-child) {
+  display: none;
+}
+
+#indicator-layout {
+  margin: 0.75rem 0.25rem;
+  padding: 0.5rem;
+  border: 1px solid var(--ink);
+  border-radius: 0.2rem;
+  background: var(--paper);
+  color: var(--ink);
+  font: inherit;
+}
+
 .image-slides img {
   width: calc(100% - 0.75rem);
   height: auto;
@@ -221,11 +243,13 @@ li + li {
   transform: scale(1.05);
 }
 
-.slider-nav {
+.slider-nav,
+#element-thumbs {
   margin-block-start: 0.5rem;
 }
 
-.slider-nav h3 {
+.slider-nav h3,
+#element-thumbs h3 {
   min-height: 72px;
   cursor: pointer;
 }
