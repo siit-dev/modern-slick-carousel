@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import {
-  current, destroy, dragMouse, filterSlides, fixture, goTo, mount, next, prev,
+  current, destroy, dragMouse, filterSlides, fixture, goTo, mount, next, pauseClock, prev,
   setOption, setPosition, unfilterSlides,
 } from "./helpers";
 
@@ -140,12 +140,15 @@ test("CSS transitions cross the loop seam in the direction of travel, then reset
   const id = await mount(page, "#carousel", {
     ...enabled, speed: 250, slidesToShow: 2, initialSlide: 7, waitForAnimate: false,
   });
-  const thumb = page.locator(row + " .slick-indicator-thumb");
-  await next(page, id);
-  expect(await thumb.evaluate(el => el.style.transform)).toBe("translateX(400%)");
+  // Capture the clone destination in the same task as the navigation. A
+  // browser round trip can outlast the transition and see the reset instead.
+  const destination = (direction: "prev" | "next") => page.evaluate(({ id, direction }) => {
+    window.__slicks.get(id)!.instance[direction]();
+    return document.querySelector<HTMLElement>(".slick-indicator-thumb")!.style.transform;
+  }, { id, direction });
+  expect(await destination("next")).toBe("translateX(400%)");
   await expect.poll(async () => (await geometry(page)).left).toBe(0);
-  await prev(page, id);
-  expect(await thumb.evaluate(el => el.style.transform)).toBe("translateX(-50%)");
+  expect(await destination("prev")).toBe("translateX(-50%)");
   await prev(page, id);
   await expect.poll(async () => (await geometry(page)).left).toBe(750);
   await page.emulateMedia({ reducedMotion: "reduce" });
@@ -155,18 +158,24 @@ test("CSS transitions cross the loop seam in the direction of travel, then reset
 
 for (const option of ["useCSS", "useTransform"] as const) {
   test(`${option} disabled follows intermediate track writes`, async ({ page }) => {
+    await pauseClock(page);
     const id = await mount(page, "#carousel", { ...enabled, speed: 450, [option]: false });
     await next(page, id);
-    await expect.poll(() => page.evaluate(() => {
+    await page.clock.runFor(200);
+    const { progress, shown } = await page.evaluate(() => {
       const bar = document.querySelector(".slick-indicator-bar")!.getBoundingClientRect();
       const thumb = document.querySelector(".slick-indicator-thumb")!.getBoundingClientRect();
       const list = document.querySelector(".slick-list")!.getBoundingClientRect();
       const first = document.querySelector('[data-slick-index="0"]')!.getBoundingClientRect();
       const progress = (list.left - first.left) / list.width;
       const shown = (thumb.left - bar.left) * 8 / bar.width;
-      return progress > 0 && progress < 1 && Math.abs(progress - shown) < 0.01;
-    })).toBe(true);
-    await expect.poll(async () => (await geometry(page)).left).toBe(125);
+      return { progress, shown };
+    });
+    expect(progress).toBeGreaterThan(0);
+    expect(progress).toBeLessThan(1);
+    expect(shown).toBeCloseTo(progress, 2);
+    await page.clock.runFor(300);
+    expect((await geometry(page)).left).toBe(125);
   });
 }
 
