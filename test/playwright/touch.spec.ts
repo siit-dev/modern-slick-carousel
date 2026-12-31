@@ -71,18 +71,27 @@ for (const { label, options, dx, dy, touchAction } of [
   });
 }
 
-test("the scroll indicator follows a touch swipe and a tap on its previous arrow", async ({ page }) => {
+test("the scroll indicator follows arrow taps and a touch swipe", async ({ page }) => {
   await page.goto(fixture);
-  const id = await mount(page, "#carousel", { rows: 0, speed: 0, scrollIndicator: true });
+  const id = await mount(page, "#carousel", { rows: 0, scrollIndicator: true }, {
+    events: ["afterChange"],
+  });
   const thumb = page.locator(".slick-indicator-thumb");
   const initial = (await thumb.boundingBox())!;
+  const changes: number[] = [];
+  async function expectSettled(index: number) {
+    changes.push(index);
+    await expect.poll(async () => (await readEvents(page, id)).map(e => e.currentSlide)).toEqual(changes);
+    expect(await current(page, id)).toBe(index);
+    expect((await thumb.boundingBox())!.x).toBeCloseTo(initial.x + index * initial.width, 0);
+  }
+
+  await page.locator(".slick-indicator .slick-next").tap();
+  await expectSettled(1);
   await swipe(page, -180, 0);
-  expect(await current(page, id)).toBe(1);
-  expect((await thumb.boundingBox())!.x).toBeCloseTo(initial.x + initial.width, 0);
+  await expectSettled(2);
   await page.locator(".slick-indicator .slick-prev").tap();
-  // The button navigates on the click synthesized after touchend.
-  await expect.poll(() => current(page, id)).toBe(0);
-  expect((await thumb.boundingBox())!.x).toBeCloseTo(initial.x, 0);
+  await expectSettled(1);
 });
 
 test("a vertical touch swipe does not navigate", async ({ page }) => {
