@@ -1,27 +1,33 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type CDPSession, type Locator, type Page } from "@playwright/test";
 import { current, fixture, mount, readEvents, recordEvents } from "./helpers";
 
-async function swipe(page: Page, dx: number, dy: number) {
-  const box = await page.locator("#carousel > .slick-list").boundingBox();
+async function touch(session: CDPSession, target: Locator, dx = 0, dy = 0) {
+  const box = await target.boundingBox();
   if (!box) throw new Error("The touch target has no bounding box");
-  const x = box.x + box.width / 2;
-  const y = box.y + box.height / 2;
-  const session = await page.context().newCDPSession(page);
-  try {
-    await session.send("Input.dispatchTouchEvent", {
-      type: "touchStart",
-      touchPoints: [{ x, y }],
-    });
+  const x = Math.round(box.x + box.width / 2);
+  const y = Math.round(box.y + box.height / 2);
+  await session.send("Input.dispatchTouchEvent", {
+    type: "touchStart",
+    touchPoints: [{ x, y }],
+  });
+  if (dx || dy) {
     for (const fraction of [0.25, 0.5, 1]) {
       await session.send("Input.dispatchTouchEvent", {
         type: "touchMove",
         touchPoints: [{ x: x + dx * fraction, y: y + dy * fraction }],
       });
     }
-    await session.send("Input.dispatchTouchEvent", {
-      type: "touchEnd",
-      touchPoints: [],
-    });
+  }
+  await session.send("Input.dispatchTouchEvent", {
+    type: "touchEnd",
+    touchPoints: [],
+  });
+}
+
+async function swipe(page: Page, dx: number, dy: number) {
+  const session = await page.context().newCDPSession(page);
+  try {
+    await touch(session, page.locator("#carousel > .slick-list"), dx, dy);
   } finally {
     await session.detach();
   }
@@ -86,12 +92,18 @@ test("the scroll indicator follows arrow taps and a touch swipe", async ({ page 
     expect((await thumb.boundingBox())!.x).toBeCloseTo(initial.x + index * initial.width, 0);
   }
 
-  await page.locator(".slick-indicator .slick-next").tap();
-  await expectSettled(1);
-  await swipe(page, -180, 0);
-  await expectSettled(2);
-  await page.locator(".slick-indicator .slick-prev").tap();
-  await expectSettled(1);
+  // Keep the entire sequence on one input session, including the tap after a swipe.
+  const session = await page.context().newCDPSession(page);
+  try {
+    await touch(session, page.locator(".slick-indicator .slick-next"));
+    await expectSettled(1);
+    await touch(session, page.locator(".slick-list"), -180);
+    await expectSettled(2);
+    await touch(session, page.locator(".slick-indicator .slick-prev"));
+    await expectSettled(1);
+  } finally {
+    await session.detach();
+  }
 });
 
 test("a vertical touch swipe does not navigate", async ({ page }) => {
