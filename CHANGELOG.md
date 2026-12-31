@@ -3,6 +3,19 @@
 All notable changes to `@smartimpact-it/modern-slick-carousel` are documented here.
 This project follows [Semantic Versioning](https://semver.org/).
 
+## 4.1.1 — 2027-01-01
+
+### Changed
+
+- Carousels start with fewer layouts. In phone emulation, 48 carousels on a page
+  start about 30% faster than in 4.0.0, and a single one 7–11% faster.
+- Moves with `adaptiveHeight` do less style and layout work, also during autoplay.
+  A height change below one pixel is applied without an animation.
+- The drag cursor applies only where there is a fine pointer, such as a mouse.
+- After loading, all arrows and dots are checked before the first one is shown.
+  If showing one arrow puts an `!important` display on another, that one's inline
+  `display: none` is now cleared.
+
 ## 4.1.0 — 2026-12-31
 
 ### Added
