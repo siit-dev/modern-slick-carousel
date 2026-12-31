@@ -1,20 +1,27 @@
 import { expect, test, type Page } from "@playwright/test";
 import { current, fixture, mount, readEvents, recordEvents } from "./helpers";
 
-async function swipe(page: Page, dx: number, dy: number) {
+async function swipe(page: Page, dx: number, dy: number, { settle = false } = {}) {
   const box = await page.locator("#carousel > .slick-list").boundingBox();
   if (!box) throw new Error("The touch target has no bounding box");
   const x = box.x + box.width / 2;
   const y = box.y + box.height / 2;
   const session = await page.context().newCDPSession(page);
+  // Linux Chromium can consume the next tap to cancel a fling. For a swipe
+  // followed by a tap, let the finger slow down before lifting. CDP uses seconds.
+  const start = Date.now() / 1000 - 0.4;
+  const moves = settle ? [0.25, 0.5, 0.995, 1] : [0.25, 0.5, 1];
   try {
     await session.send("Input.dispatchTouchEvent", {
       type: "touchStart",
+      timestamp: settle ? start : undefined,
       touchPoints: [{ x, y }],
     });
-    for (const fraction of [0.25, 0.5, 1]) {
+    for (const fraction of moves) {
+      const elapsed = fraction === 1 ? 0.36 : fraction * 0.2;
       await session.send("Input.dispatchTouchEvent", {
         type: "touchMove",
+        timestamp: settle ? start + elapsed : undefined,
         touchPoints: [{ x: x + dx * fraction, y: y + dy * fraction }],
       });
     }
@@ -68,6 +75,22 @@ for (const { label, options, dx, dy, touchAction } of [
     expect(listTouchAction).toBe(touchAction);
     await swipe(page, dx, dy);
     expect(await current(page, id)).toBe(1);
+  });
+}
+
+for (const gesture of ["next arrow tap", "swipe"]) {
+  test(`the scroll indicator follows a ${gesture} and a tap on Previous`, async ({ page }) => {
+    await page.goto(fixture);
+    const id = await mount(page, "#carousel", { rows: 0, speed: 0, scrollIndicator: true });
+    const thumb = page.locator(".slick-indicator-thumb");
+    const initial = (await thumb.boundingBox())!;
+    if (gesture === "swipe") await swipe(page, -180, 0, { settle: true });
+    else await page.locator(".slick-indicator .slick-next").tap();
+    await expect.poll(() => current(page, id)).toBe(1);
+    expect((await thumb.boundingBox())!.x).toBeCloseTo(initial.x + initial.width, 0);
+    await page.locator(".slick-indicator .slick-prev").tap();
+    await expect.poll(() => current(page, id)).toBe(0);
+    expect((await thumb.boundingBox())!.x).toBeCloseTo(initial.x, 0);
   });
 }
 

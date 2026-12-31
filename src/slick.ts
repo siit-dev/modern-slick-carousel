@@ -67,6 +67,10 @@ export interface SlickOptions {
   responsive: SlickResponsiveBlock[] | null;
   rows: number;
   rtl: boolean;
+  scrollIndicator?: boolean;
+  scrollIndicatorPosition?: "above" | "below";
+  scrollIndicatorWidth?: string;
+  scrollIndicatorArrows?: "start" | "end" | "around" | "regular";
   slide: string;
   slidesPerRow: number;
   slidesToShow: number;
@@ -566,6 +570,10 @@ export class Slick {
     responsive: null,
     rows: 1,
     rtl: false,
+    scrollIndicator: false,
+    scrollIndicatorPosition: "below",
+    scrollIndicatorWidth: "100%",
+    scrollIndicatorArrows: "end",
     slide: "",
     slidesPerRow: 1,
     slidesToShow: 1,
@@ -832,6 +840,7 @@ export class Slick {
         to,
         (value) => {
           element.style[property] = property === "opacity" ? String(value) : value + "px";
+          if (this.#indicator && element === this.#slideTrack) this.#moveIndicator(value);
         },
         () => {
           try {
@@ -916,6 +925,13 @@ export class Slick {
   #slideTrack: HTMLElement | null = null;
   #slides: HTMLElement[] = [];
   #dots: HTMLElement | null = null;
+  #indicator: {
+    row: HTMLElement;
+    thumb: HTMLElement;
+    start: number;
+    range: number;
+    size: number;
+  } | null = null;
   #prevArrow: Element[] = [];
   #nextArrow: Element[] = [];
 
@@ -1228,6 +1244,7 @@ export class Slick {
         targetLeft,
         (value) => {
           this.#transformPosition = value;
+          if (this.#indicator) this.#moveIndicator(value);
           slideTrack.style.transform = this.#options.vertical
             ? `translate(0, ${value}px)`
             : `translate(${value}px, 0)`;
@@ -1245,11 +1262,16 @@ export class Slick {
 
     if (this.#options.speed <= 0) {
       slideTrack.style.transform = transformValue;
+      if (this.#indicator) this.#moveIndicator(targetLeft);
       callback?.();
       return;
     }
 
     this.#setMotionTransition(slideTrack, this.#transformType ?? "transform");
+    if (this.#indicator) {
+      this.#setMotionTransition(this.#indicator.thumb, "transform");
+      this.#moveIndicator(targetLeft);
+    }
     slideTrack.style.transform = transformValue;
     this.#schedule(callback, this.#options.speed);
   }
@@ -1352,6 +1374,30 @@ export class Slick {
     }
   }
 
+  #buildControls(): void {
+    const { scrollIndicator, vertical, fade, scrollIndicatorPosition, scrollIndicatorWidth } = this.#options;
+    if (scrollIndicator && !vertical && !fade && this.scrollable && this.#list) {
+      const row = document.createElement("div");
+      row.className = "slick-indicator";
+      row.style.width = scrollIndicatorWidth ?? "100%";
+      const bar = document.createElement("div");
+      bar.className = "slick-indicator-bar";
+      bar.setAttribute("aria-hidden", "true");
+      const thumb = document.createElement("span");
+      thumb.className = "slick-indicator-thumb";
+      if (this.#options.infinite) thumb.classList.add("slick-indicator-loop");
+      bar.append(thumb);
+      row.append(bar);
+      this.#indicator = { row, thumb, start: 0, range: 0, size: 1 };
+      const above = scrollIndicatorPosition === "above";
+      this.#root.classList.add(above ? "slick-indicator-above" : "slick-indicator-below");
+      if (above) this.#list.before(row);
+      else this.#list.after(row);
+    }
+    this.#buildArrows();
+    this.#buildDots();
+  }
+
   #buildArrows(): void {
     if (this.#options.arrows === true) {
       const prevIsMarkup = isHtml(this.#options.prevArrow);
@@ -1379,15 +1425,20 @@ export class Slick {
         const target = this.#options.appendArrows;
         const appendArrowsTarget = (target ? resolveElements(target)[0] : undefined) ?? this.#root;
 
-        if (prevIsMarkup) {
-          for (const element of [...prevArrowElements].reverse()) {
-            appendArrowsTarget.prepend(element);
-          }
-        }
-        if (nextIsMarkup) {
-          for (const element of nextArrowElements) {
-            appendArrowsTarget.append(element);
-          }
+        // Only group a pair we own. Existing elements and external containers
+        // retain their location across refreshes and responsive rebuilds.
+        const layout = this.#options.scrollIndicatorArrows;
+        if (this.#indicator && layout !== "regular" && prevIsMarkup && nextIsMarkup &&
+            appendArrowsTarget === this.#root) {
+          const row = this.#indicator.row;
+          if (layout === "start") row.prepend(...prevArrowElements, ...nextArrowElements);
+          else if (layout === "around") {
+            row.prepend(...prevArrowElements);
+            row.append(...nextArrowElements);
+          } else row.append(...prevArrowElements, ...nextArrowElements);
+        } else {
+          if (prevIsMarkup) appendArrowsTarget.prepend(...prevArrowElements);
+          if (nextIsMarkup) appendArrowsTarget.append(...nextArrowElements);
         }
         if (this.#options.infinite !== true) {
           addClassName(prevArrowElements, "slick-disabled");
@@ -1424,6 +1475,11 @@ export class Slick {
     this.#dotContents.clear();
     for (const arrow of this.#createdArrows) arrow.remove();
     this.#createdArrows.clear();
+    if (this.#indicator) {
+      this.#indicator.row.remove();
+      this.#indicator = null;
+      this.#root.classList.remove("slick-indicator-above", "slick-indicator-below");
+    }
     this.#dots?.remove();
     this.#dots = null;
     this.#prevArrow = [];
@@ -1515,8 +1571,7 @@ export class Slick {
 
     this.#setupInfinite();
     if (this.#destroyRequested) return;
-    this.#buildArrows();
-    this.#buildDots();
+    this.#buildControls();
     if (this.#destroyRequested) return;
     if (this.#options.accessibility) this.#initADA();
     this.#updateDots();
@@ -2799,8 +2854,7 @@ export class Slick {
     this.#setProps();
     this.#setupInfinite();
     if (this.#destroyRequested) return;
-    this.#buildArrows();
-    this.#buildDots();
+    this.#buildControls();
     if (this.#destroyRequested) return;
     this.#updateArrows();
     if (this.#options.accessibility) this.#initADA();
@@ -2879,6 +2933,63 @@ export class Slick {
     return this;
   }
 
+  // Measure only during positioning. The track includes loop copies and, for
+  // variable widths, a synthetic width that says nothing about the content.
+  #sizeIndicator(): void {
+    const indicator = this.#indicator!;
+    const { centerMode, infinite, slidesToShow, variableWidth, rtl } = this.#options;
+    const viewport = centerMode ? this.#list!.clientWidth : this.#listWidth!;
+    let span = this.#slideWidth * this.#slideCount;
+    let start = (infinite ? slidesToShow + Number(centerMode) : 0) * this.#slideWidth;
+    if (centerMode) start -= Math.floor(slidesToShow / 2) * this.#slideWidth;
+    let range = (this.#slideCount - (centerMode ? 1 : slidesToShow)) * this.#slideWidth;
+
+    if (variableWidth) {
+      const first = this.#slides[0];
+      const last = this.#slides[this.#slideCount - 1];
+      const trackWidth = rtl ? getContentWidth(this.#slideTrack) : 0;
+      const offset = (slide: HTMLElement) =>
+        this.#horizontalSlideOffset(slide, getOuterWidth(slide), trackWidth);
+      start = offset(first);
+      span = infinite
+        ? offset(last.nextElementSibling as HTMLElement) - start
+        : offset(last) - start + getOuterWidth(last, true);
+      if (centerMode) start -= (this.#listWidth! - getOuterWidth(first)) / 2;
+      if (!infinite) {
+        const stop = this.#slides[this.#lastNavigableIndex()] ?? last;
+        range = offset(stop) - start;
+        if (centerMode) range -= (this.#listWidth! - getOuterWidth(stop)) / 2;
+      }
+    }
+
+    indicator.start = start;
+    indicator.range = infinite ? span : range;
+    const hidden = span <= viewport || viewport <= 0 || indicator.range <= 0;
+    if (hidden !== indicator.row.hidden) {
+      indicator.row.hidden = hidden;
+      this.#root.classList.toggle(this.#options.scrollIndicatorPosition === "above"
+        ? "slick-indicator-above" : "slick-indicator-below", !hidden);
+    }
+    if (hidden) return;
+    const size = Math.max(0.08, viewport / span);
+    if (size !== indicator.size) {
+      indicator.size = size;
+      indicator.thumb.style.width = size * 100 + "%";
+      if (infinite) indicator.thumb.style.setProperty("--slick-indicator-period", 100 / size + "%");
+    }
+  }
+
+  // Keep the unwrapped destination during transitions. The two clipped copies
+  // cross the seam, then settleMotion resets the thumb along with the track.
+  #moveIndicator(position: number): void {
+    const { thumb, start, range, size } = this.#indicator!;
+    if (range <= 0) return;
+    const direction = this.#options.rtl ? -1 : 1;
+    let offset = (-position * direction - start) / range;
+    if (!this.#options.infinite) offset = Math.max(0, Math.min(1, offset)) * (1 - size);
+    thumb.style.transform = `translateX(${direction * offset * 100 / size}%)`;
+  }
+
   #setCSS(position: number): void {
     const slideTrack = this.#slideTrack;
     if (!slideTrack || !this.#positionProp) return;
@@ -2886,6 +2997,7 @@ export class Slick {
     let x: string, y: string;
     if (this.#options.rtl === true) position = -position;
     this.#transformPosition = position;
+    if (this.#indicator) this.#moveIndicator(position);
     x = this.#positionProp === "left" ? Math.ceil(position) + "px" : "0";
     y = this.#positionProp === "top" ? Math.ceil(position) + "px" : "0";
 
@@ -3106,9 +3218,11 @@ export class Slick {
     }
     this.#setDimensions();
     this.#setHeight();
-    if (this.#options.fade === false)
+    if (this.#options.fade === false) {
+      // Batch the width write with slide sizing before getLeft reads layout.
+      if (this.#indicator) this.#sizeIndicator();
       this.#setCSS(this.#getLeft(this.#currentSlide));
-    else this.#setFade();
+    } else this.#setFade();
     // Measure after our own writes so a resulting observer callback is a no-op.
     if (canObserve && this.#options.observeResize) this.#layoutWidth = this.#rootWidth();
     fireEvent(this.#root, "setPosition", { slick: this });

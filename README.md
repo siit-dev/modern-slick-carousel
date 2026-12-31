@@ -301,6 +301,10 @@ passing `on` or `signal` to `setOption()` throws a `TypeError`. Supply them at c
 | `arrows` | `true` | Enable previous/next arrows. |
 | `prevArrow`, `nextArrow` | Previous/Next buttons | Existing element, CSS selector or trusted HTML. |
 | `appendArrows` | Slider root | Container element or selector for generated arrows. |
+| `scrollIndicator` | `false` | Show a [scroll indicator](#scroll-indicator) for horizontal sliding. |
+| `scrollIndicatorPosition` | `"below"` | Place the row `"above"` or `"below"` the slides. |
+| `scrollIndicatorWidth` | `"100%"` | CSS width of the whole row, including adjacent arrows and gaps. |
+| `scrollIndicatorArrows` | `"end"` | Place arrows before (`"start"`), after (`"end"`), on either side (`"around"`) or beside the slides (`"regular"`). |
 | `dots` | `false` | Enable pagination dots. |
 | `dotsClass` | `"slick-dots"` | Dot-list CSS class. |
 | `appendDots` | Slider root | Container element or selector for pagination. |
@@ -350,6 +354,63 @@ Page visibility still applies if the browser lacks `IntersectionObserver`.
 
 Markup options and slide insertion strings must be trusted HTML. Prefer native
 elements for dynamically generated controls.
+
+### Scroll indicator
+
+Set `scrollIndicator: true` to show a bar below the slides with both arrows
+after it. The thumb follows swipes and transitions, wrapping at the ends of
+an infinite carousel. It shows the visible fraction of the track, with an
+8% minimum. The bar is visual only, so it has no drag handler or tab stop.
+Vertical and fade carousels keep their existing controls.
+
+```js
+Slick.init(".products", {
+  slidesToShow: 3,
+  scrollIndicator: true,
+  scrollIndicatorArrows: "around",
+  scrollIndicatorWidth: "var(--controls-width, 60%)",
+  responsive: [
+    { breakpoint: 768, settings: { scrollIndicatorWidth: "calc(100% - 1rem)" } },
+  ],
+});
+```
+
+The row is centered. CSS resolves its width, so changing a custom property
+doesn't require a refresh. Start and end follow the reading direction.
+Slick groups a pair of arrows it creates inside the slider, including custom
+HTML. Existing elements and external `appendArrows` targets stay in place.
+`arrows: false` leaves the bar on its own. Dots work independently.
+
+To reserve space before initialization, load `slick.css` before first paint
+and add `slick-reserve-indicator-below` to the root. For a row above, use
+`slick-reserve-indicator-above` and `scrollIndicatorPosition: "above"`.
+Match the initial placement at each breakpoint. The reservation covers
+the row and its gap. Size the slides and images separately to keep the
+rest of the layout stable. Without a reservation, late activation can move
+nearby content. When all slides fit, only explicitly reserved space remains.
+
+```html
+<slick-carousel class="products slick-reserve-indicator-above" loading="lazy"
+  options='{"scrollIndicator":true,"scrollIndicatorPosition":"above"}'>
+  <div>One</div>
+  <div>Two</div>
+</slick-carousel>
+```
+
+Set these properties on the root or an ancestor to customize the row.
+
+```css
+.products {
+  --slick-indicator-color: currentColor;
+  --slick-indicator-track-color: rgba(127, 127, 127, 0.3);
+  --slick-indicator-thickness: 2px;
+  --slick-indicator-radius: 2px;
+  --slick-indicator-height: 32px;
+  --slick-indicator-gap: 16px;
+}
+```
+
+Try the [live example](https://siit-dev.github.io/modern-slick-carousel/#demo-scroll-indicator).
 
 ### Animation behavior
 

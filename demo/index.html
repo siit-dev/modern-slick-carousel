@@ -22,6 +22,8 @@
     .slick-slide { transition: all ease-in-out .3s; opacity: .2; }
     .slick-active { opacity: .5; }
     .slick-current { opacity: 1; }
+    .indicator-example { --slick-indicator-color: #145ac4; --slick-indicator-thickness: 4px; }
+    .indicator-example p { text-align: center; padding: 1.5em 0; background: #e6effc; }
 
     #log {
       width: 50%;
@@ -111,6 +113,16 @@
     <div><img src="https://placehold.co/350x100?text=8"></div>
     <div><img src="https://placehold.co/350x100?text=9"></div>
     <div><img src="https://placehold.co/350x100?text=10"></div>
+  </section>
+
+  <h2>Scroll indicator above, with arrows on either side</h2>
+  <section class="indicator-example slider slick-reserve-indicator-above">
+    <div><p>1</p></div>
+    <div><p>2</p></div>
+    <div><p>3</p></div>
+    <div><p>4</p></div>
+    <div><p>5</p></div>
+    <div><p>6</p></div>
   </section>
 
   <h2>Regular (3 of 6, scroll 3)</h2>

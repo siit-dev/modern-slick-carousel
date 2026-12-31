@@ -16,6 +16,18 @@ const settings = {
 } satisfies Partial<SlickOptions>;
 
 const slick = new Slick(root, settings);
+slick.setOption({
+  scrollIndicator: true,
+  scrollIndicatorPosition: "above",
+  scrollIndicatorWidth: "var(--controls-width, 60%)",
+  scrollIndicatorArrows: "around",
+});
+// @ts-expect-error overlay positions are left to custom CSS
+slick.setOption("scrollIndicatorPosition", "overlay");
+// @ts-expect-error widths include the CSS unit
+slick.setOption("scrollIndicatorWidth", 60);
+// @ts-expect-error start and end follow the reading direction
+slick.setOption("scrollIndicatorArrows", "left");
 const count = slick.getOption("slidesToShow");
 type Count = Assert<Equal<typeof count, number>>;
 const reducedMotion = slick.getOption("respectReducedMotion");

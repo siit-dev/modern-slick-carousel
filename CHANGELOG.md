@@ -3,6 +3,18 @@
 All notable changes to `@smartimpact-it/modern-slick-carousel` are documented here.
 This project follows [Semantic Versioning](https://semver.org/).
 
+## 4.1.0 — 2026-12-31
+
+### Added
+
+- Enable `scrollIndicator` on horizontal sliders to show the visible share
+  of the track. The thumb follows swipes and wraps with infinite slides.
+- Choose the row position, CSS width and arrow placement with
+  `scrollIndicatorPosition`, `scrollIndicatorWidth` and `scrollIndicatorArrows`.
+  Each option supports responsive overrides.
+- Reserve space before initialization with `slick-reserve-indicator-above`
+  or `slick-reserve-indicator-below`. The indicator is off by default.
+
 ## 4.0.0 — 2026-12-03
 
 ### Breaking changes

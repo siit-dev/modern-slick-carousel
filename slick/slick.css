@@ -117,3 +117,68 @@ slick-carousel
 .slick-arrow.slick-hidden {
     display: none;
 }
+
+/* The optional placeholder and the live row share one footprint, including
+   the gap. A reserved row stays empty when every slide fits. */
+.slick-reserve-indicator-above:not(.slick-indicator-above, .slick-indicator-below)::before,
+.slick-reserve-indicator-below:not(.slick-indicator-above, .slick-indicator-below)::after
+{
+    display: block;
+    height: calc(var(--slick-indicator-height, 32px) + var(--slick-indicator-gap, 16px));
+    content: "";
+}
+.slick-indicator:not([hidden])
+{
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    max-width: 100%;
+    height: var(--slick-indicator-height, 32px);
+    margin-inline: auto;
+    box-sizing: content-box;
+}
+.slick-indicator-above > .slick-indicator
+{
+    padding-bottom: var(--slick-indicator-gap, 16px);
+}
+.slick-indicator-below > .slick-indicator
+{
+    padding-top: var(--slick-indicator-gap, 16px);
+}
+.slick-indicator > .slick-arrow
+{
+    flex: none;
+}
+.slick-indicator-bar
+{
+    position: relative;
+    flex: 1;
+    overflow: hidden;
+    height: var(--slick-indicator-thickness, 2px);
+    border-radius: var(--slick-indicator-radius, 2px);
+    background: var(--slick-indicator-track-color, rgba(127, 127, 127, 0.3));
+}
+.slick-indicator-thumb
+{
+    display: block;
+    height: 100%;
+    border-radius: inherit;
+    background: var(--slick-indicator-color, currentColor);
+    /* Establish the loop copies' containing block before the first position write. */
+    transform: translateX(0%);
+}
+/* A single transform moves all three copies, including during CSS transitions. */
+.slick-indicator-loop::before,
+.slick-indicator-loop::after
+{
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    background: inherit;
+    content: "";
+    transform: translateX(var(--slick-indicator-period));
+}
+.slick-indicator-loop::before
+{
+    transform: translateX(calc(-1 * var(--slick-indicator-period)));
+}

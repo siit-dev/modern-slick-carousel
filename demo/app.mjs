@@ -67,6 +67,14 @@ export function initDemo(root = document, SlickCtor = Slick) {
     slidesToShow: 3,
     slidesToScroll: 3,
   });
+  make(".indicator-example", {
+    infinite: false,
+    slidesToShow: 2,
+    scrollIndicator: true,
+    scrollIndicatorPosition: "above",
+    scrollIndicatorWidth: "min(100%, var(--controls-width, 24rem))",
+    scrollIndicatorArrows: "around",
+  });
   make(".regular", {
     dots: true,
     infinite: true,
